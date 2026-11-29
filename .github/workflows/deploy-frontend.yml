@@ -64,7 +64,11 @@ jobs:
         run: |
           set -euo pipefail
           for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY; do
-            if [ -z "${!v}" ]; then
+            # Strip whitespace/newlines pasted into the variable, so they
+            # don't end up baked into the bundle.
+            val=$(printf '%s' "${!v}" | tr -d '[:space:]')
+            export "$v=$val"
+            if [ -z "$val" ]; then
               echo "::error::Repository variable $v is not set (Settings > Secrets and variables > Actions > Variables)"
               exit 1
             fi
@@ -74,6 +78,8 @@ jobs:
               echo "::error::EXPO_PUBLIC_API_URL ($EXPO_PUBLIC_API_URL) looks like a dev URL; use the site's own origin, e.g. https://firebomba-admin.duckdns.org"
               exit 1;;
           esac
+          # Drop a trailing slash so "$URL/api/..." doesn't become "//api".
+          export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL%/}"
           rm -rf dist
           npx expo export --platform web
           test -f dist/index.html
@@ -125,6 +131,8 @@ jobs:
           SITE_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
         run: |
           set -euo pipefail
+          SITE_URL=$(printf '%s' "$SITE_URL" | tr -d '[:space:]')
+          SITE_URL="${SITE_URL%/}"
           bundle=$(grep -o '_expo/static/js/web/[^"]*\.js' frontend/dist/index.html | head -1)
           echo "Expecting $bundle at $SITE_URL"
           for i in $(seq 1 5); do
