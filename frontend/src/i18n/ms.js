@@ -73,6 +73,11 @@ const ms = {
     "Tiada ruang dalam bilik ini — tambah di tab Ruang",
   "Delete User": "Padam Pengguna",
   "Failed to delete user": "Gagal memadam pengguna",
+  "Delete {name}? Their login will also be removed. This action cannot be undone.":
+    "Padam {name}? Akaun log masuk mereka juga akan dibuang. Tindakan ini tidak boleh dibatalkan.",
+  "You cannot delete your own account": "Anda tidak boleh memadam akaun anda sendiri",
+  "Admin accounts cannot be deleted here": "Akaun admin tidak boleh dipadam di sini",
+  "User not found": "Pengguna tidak ditemui",
   "Select both a bilik and the room this user lives in.":
     "Pilih bilik dan ruang tempat pengguna ini tinggal.",
   "Failed to update assignment": "Gagal mengemas kini penempatan",

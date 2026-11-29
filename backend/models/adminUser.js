@@ -13,14 +13,54 @@ exports.getAllUsers = async () => {
   return data;
 };
 
-exports.deleteUser = async (userId) => {
-  const { error } = await supabase.from("users").delete().eq("user_id", userId);
+// One profile ({ user_id, full_name, email }) or null.
+exports.getUserById = async (userId) => {
+  const { data, error } = await supabase
+    .from("users")
+    .select("user_id, full_name, email")
+    .eq("user_id", userId)
+    .maybeSingle();
 
   if (error) {
     throw error;
   }
 
-  return true;
+  return data;
+};
+
+// Removes a resident completely: profile row, role row and Supabase Auth
+// login. The profile goes first so that if another table still references it
+// the delete fails before anything has changed.
+exports.deleteUser = async (userId) => {
+  const { data: profile, error: profileError } = await supabase
+    .from("users")
+    .delete()
+    .eq("user_id", userId)
+    .select("user_id, full_name, email")
+    .maybeSingle();
+
+  if (profileError) {
+    throw profileError;
+  }
+  if (!profile) return null;
+
+  const { error: roleError } = await supabase
+    .from("user_roles")
+    .delete()
+    .eq("user_id", userId);
+
+  if (roleError) {
+    throw roleError;
+  }
+
+  const { error: authError } = await supabase.auth.admin.deleteUser(userId);
+
+  // A profile without a login (status 404) is still a successful delete.
+  if (authError && authError.status !== 404) {
+    throw authError;
+  }
+
+  return profile;
 };
 
 exports.assignUser = async (userId, bilikId, roomId) => {

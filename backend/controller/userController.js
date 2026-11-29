@@ -58,11 +58,35 @@ exports.getUsers = async (req, res) => {
 exports.deleteUser = async (req, res) => {
   try {
     const { id } = req.params;
-    const affected = await AdminUser.deleteUser(id);
-    if (!affected) return res.status(404).json({ error: "User not found" });
+    if (id === req.user.id) {
+      return res.status(400).json({ error: "You cannot delete your own account" });
+    }
+
+    // Admin accounts are managed by the support team, not from this page.
+    const { data: roleRow, error: roleError } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", id)
+      .maybeSingle();
+    if (roleError) throw roleError;
+    if (roleRow?.role === "admin") {
+      return res.status(403).json({ error: "Admin accounts cannot be deleted here" });
+    }
+
+    const user = await AdminUser.deleteUser(id);
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    await AuditLog.record(req, {
+      action: "DELETE",
+      targetType: "USER",
+      targetId: user.user_id,
+      targetName: user.full_name || user.email,
+      details: `${user.email}; login removed`,
+    });
+
     res.json({ message: "User deleted" });
   } catch (error) {
-    res.status(500).json({ error: "Server error" });
+    res.status(500).json({ error: "Failed to delete user" });
     console.error(error);
   }
 };

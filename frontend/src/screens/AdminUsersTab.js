@@ -251,7 +251,7 @@ export default function AdminUserScreen() {
 	const handleDeleteUser = useCallback((userId, userName) => {
 		Alert.alert(
 			t('Delete User'),
-			t('Delete {name}? This action cannot be undone.', { name: userName }),
+			t('Delete {name}? Their login will also be removed. This action cannot be undone.', { name: userName }),
 			[
 				{ text: t('Cancel'), style: 'cancel' },
 				{
@@ -259,12 +259,12 @@ export default function AdminUserScreen() {
 					style: 'destructive',
 					onPress: async () => {
 						try {
-							const res = await fetch(`${API_BASE_URL}/api/auth/users/${userId}`, {
+							const res = await fetch(`${API_BASE_URL}/api/user/${userId}`, {
 								method: 'DELETE',
 								headers: authHeader,
 							});
 							if (!res.ok) {
-								const data = await res.json();
+								const data = await res.json().catch(() => ({}));
 								Alert.alert(t('Error'), t(data.error || 'Failed to delete user'));
 								return;
 							}
@@ -425,12 +425,15 @@ export default function AdminUserScreen() {
 						>
 							<Ionicons name="home-outline" size={16} color={missingRoom ? '#b45309' : '#0369a1'} />
 						</TouchableOpacity>
-						<TouchableOpacity
-							style={styles.deleteBtn}
-							onPress={() => handleDeleteUser(item.id, item.name)}
-						>
-							<Ionicons name="trash-outline" size={16} color="#e53935" />
-						</TouchableOpacity>
+						{item.role !== 'admin' && (
+							<TouchableOpacity
+								style={styles.deleteBtn}
+								onPress={() => handleDeleteUser(item.id, item.name)}
+								accessibilityLabel={t('Delete {name}', { name: item.name })}
+							>
+								<Ionicons name="trash-outline" size={16} color="#e53935" />
+							</TouchableOpacity>
+						)}
 					</View>
 				</View>
 			</View>
