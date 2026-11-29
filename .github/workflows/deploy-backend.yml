@@ -10,21 +10,21 @@ concurrency:
   group: deploy-ec2
   cancel-in-progress: false
 
-
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-  permissions:
-    id-token: write
-    contents: read
+
+    permissions:
+      id-token: write # needed for AWS OIDC login
+      contents: read
 
     steps:
-     - uses: aws-actions/configure-aws-credentials@v4
-       with:
-        role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-        aws-region: ${{ vars.AWS_REGION }}
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
 
       - name: Allow this runner on port 22
         id: ip
@@ -83,9 +83,9 @@ jobs:
             echo "Health check failed; recent logs:"
             pm2 logs firebomba-api --lines 50 --nostream || true
             exit 1
-            
+
       - name: Remove runner from port 22
-        if: always()
+        if: always() && steps.ip.outputs.ip != ''
         run: |
           aws ec2 revoke-security-group-ingress --group-id ${{ secrets.EC2_SECURITY_GROUP_ID }} \
             --protocol tcp --port 22 --cidr "${{ steps.ip.outputs.ip }}/32"

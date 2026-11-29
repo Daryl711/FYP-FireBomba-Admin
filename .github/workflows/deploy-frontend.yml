@@ -38,11 +38,8 @@ jobs:
         working-directory: frontend
         run: npm ci
 
-      # EXPO_PUBLIC_* values are baked into the bundle at build time, so they
-      # come from the repo's Actions variables, not from frontend/.env (which
-      # is gitignored and points at a local dev server anyway).
-
-      - uses: aws-actions/configure-aws-credentials@v4
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -55,6 +52,9 @@ jobs:
           aws ec2 authorize-security-group-ingress --group-id ${{ secrets.EC2_SECURITY_GROUP_ID }} \
             --protocol tcp --port 22 --cidr "$IP/32"
 
+      # EXPO_PUBLIC_* values are baked into the bundle at build time, so they
+      # come from the repo's Actions variables, not from frontend/.env (which
+      # is gitignored and points at a local dev server anyway).
       - name: Build web bundle
         working-directory: frontend
         env:
@@ -121,7 +121,7 @@ jobs:
             echo "Frontend deploy OK"
 
       - name: Remove runner from port 22
-        if: always()
+        if: always() && steps.ip.outputs.ip != ''
         run: |
           aws ec2 revoke-security-group-ingress --group-id ${{ secrets.EC2_SECURITY_GROUP_ID }} \
             --protocol tcp --port 22 --cidr "${{ steps.ip.outputs.ip }}/32"
