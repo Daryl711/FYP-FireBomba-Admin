@@ -1,10 +1,44 @@
 const Room = require("../models/room");
+const AuditLog = require("../models/auditLog");
 
 // Request field -> rooms column for the devices installed in a room.
 const DEVICE_FIELDS = {
   hasCamera: "has_camera",
   hasSensor: "has_sensor",
   hasWaterpump: "has_waterpump",
+};
+
+const DEVICE_LABELS = {
+  has_camera: "Camera",
+  has_sensor: "Sensor",
+  has_waterpump: "Water pump",
+};
+
+const bilikLabel = (room) =>
+  room?.bilik?.bilik_number ?? (room?.bilik_id ? `#${room.bilik_id}` : "none");
+
+const installedDevices = (room) =>
+  Object.entries(DEVICE_LABELS)
+    .filter(([column]) => room?.[column])
+    .map(([, label]) => label)
+    .join(", ") || "none";
+
+// Human-readable summary of what an update changed, for the audit log.
+const describeRoomChanges = (before, after) => {
+  if (!before || !after) return null;
+  const changes = [];
+  if (before.name !== after.name) {
+    changes.push(`Name: ${before.name} → ${after.name}`);
+  }
+  if (before.bilik_id !== after.bilik_id) {
+    changes.push(`Bilik: ${bilikLabel(before)} → ${bilikLabel(after)}`);
+  }
+  for (const [column, label] of Object.entries(DEVICE_LABELS)) {
+    if (!!before[column] !== !!after[column]) {
+      changes.push(`${label} ${after[column] ? "installed" : "removed"}`);
+    }
+  }
+  return changes.length ? changes.join("; ") : "No changes";
 };
 
 // Returns { error } or { devices } holding only the fields that were sent.
@@ -49,6 +83,14 @@ exports.addRoom = async (req, res) => {
       bilikId === null ? null : Number(bilikId),
       devices,
     );
+    const room = await Room.getRoomById(roomId);
+    await AuditLog.record(req, {
+      action: "CREATE",
+      targetType: "ROOM",
+      targetId: roomId,
+      targetName: name,
+      details: `Bilik: ${bilikLabel(room)}; Devices: ${installedDevices(room)}`,
+    });
     res.status(201).json({ message: "Room created successfully", roomId });
   } catch (error) {
     res.status(500).json({ error: "Server error" });
@@ -71,6 +113,8 @@ exports.updateRoom = async (req, res) => {
       return res.status(400).json({ error: "Bilik must be a valid bilik ID" });
     }
     const normalizedBilikId = bilikId == null ? bilikId : Number(bilikId);
+    const before = await Room.getRoomById(id);
+    if (!before) return res.status(404).json({ error: "Room not found" });
     const affected = await Room.updateRoom(
       id,
       name,
@@ -80,6 +124,14 @@ exports.updateRoom = async (req, res) => {
       devices,
     );
     if (!affected) return res.status(404).json({ error: "Room not found" });
+    const after = await Room.getRoomById(id);
+    await AuditLog.record(req, {
+      action: "UPDATE",
+      targetType: "ROOM",
+      targetId: id,
+      targetName: after?.name ?? name,
+      details: describeRoomChanges(before, after),
+    });
     res.json({ message: "Room updated successfully" });
   } catch (error) {
     res.status(500).json({ error: "Server error" });
@@ -90,8 +142,14 @@ exports.updateRoom = async (req, res) => {
 exports.deleteRoom = async (req, res) => {
   const { id } = req.params;
   try {
-    const affected = await Room.deleteRoom(id);
-    if (!affected) return res.status(404).json({ error: "Room not found" });
+    const room = await Room.deleteRoom(id);
+    if (!room) return res.status(404).json({ error: "Room not found" });
+    await AuditLog.record(req, {
+      action: "DELETE",
+      targetType: "ROOM",
+      targetId: room.room_id,
+      targetName: room.name,
+    });
     res.json({ message: "Room deleted successfully" });
   } catch (error) {
     res.status(500).json({ error: "Server error" });

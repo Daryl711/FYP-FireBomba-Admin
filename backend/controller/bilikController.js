@@ -1,4 +1,8 @@
 const Bilik = require("../models/bilik");
+const AuditLog = require("../models/auditLog");
+
+const householdDetails = (bilik) =>
+  bilik.household_name ? `Household: ${bilik.household_name}` : null;
 
 const validateBilik = (bilikNumber, householdName) => {
   if (typeof bilikNumber !== "string" || !bilikNumber.trim()) {
@@ -36,6 +40,13 @@ exports.createBilik = async (req, res) => {
       bilikNumber.trim(),
       householdName?.trim() || null,
     );
+    await AuditLog.record(req, {
+      action: "CREATE",
+      targetType: "BILIK",
+      targetId: bilik.bilik_id,
+      targetName: bilik.bilik_number,
+      details: householdDetails(bilik),
+    });
     res.status(201).json({ bilik });
   } catch (error) {
     console.error(error);
@@ -55,6 +66,13 @@ exports.updateBilik = async (req, res) => {
       householdName?.trim() || null,
     );
     if (!bilik) return res.status(404).json({ error: "Bilik not found" });
+    await AuditLog.record(req, {
+      action: "UPDATE",
+      targetType: "BILIK",
+      targetId: bilik.bilik_id,
+      targetName: bilik.bilik_number,
+      details: householdDetails(bilik),
+    });
     res.json({ bilik });
   } catch (error) {
     console.error(error);
@@ -66,6 +84,13 @@ exports.deleteBilik = async (req, res) => {
   try {
     const bilik = await Bilik.deleteBilik(req.params.id);
     if (!bilik) return res.status(404).json({ error: "Bilik not found" });
+    await AuditLog.record(req, {
+      action: "DELETE",
+      targetType: "BILIK",
+      targetId: bilik.bilik_id,
+      targetName: bilik.bilik_number,
+      details: "Linked rooms and resident profiles were deleted with it",
+    });
     res.json({ message: "Bilik deleted" });
   } catch (error) {
     console.error(error);

@@ -28,7 +28,7 @@ exports.assignUser = async (userId, bilikId, roomId) => {
     .from("users")
     .update({ bilik_id: bilikId, room_id: roomId })
     .eq("user_id", userId)
-    .select("user_id, bilik_id, room_id")
+    .select("user_id, full_name, email, bilik_id, room_id")
     .maybeSingle();
 
   if (error) {

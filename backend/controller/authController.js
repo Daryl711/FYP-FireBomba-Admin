@@ -2,6 +2,7 @@ const bcrypt = require("bcryptjs");
 const User = require("../models/User");
 const supabase = require("../config/supabase");
 const createAuthClient = require("../config/supabaseAuth");
+const AuditLog = require("../models/auditLog");
 
 exports.signup = async (req, res) => {
   const { fullName, email, password } = req.body;
@@ -239,6 +240,21 @@ exports.updateCredentials = async (req, res) => {
         return res.status(500).json({ error: "Could not update profile" });
       }
     }
+
+    // Never record the password itself, only that it changed.
+    await AuditLog.record(req, {
+      action: "UPDATE",
+      targetType: "ACCOUNT",
+      targetId: authUser.id,
+      targetName: nameChanged ? nextName : profile.full_name,
+      details: [
+        nameChanged && `Name: ${profile.full_name} → ${nextName}`,
+        emailChanged && `Email: ${authUser.email} → ${nextEmail}`,
+        passwordChanged && "Password changed",
+      ]
+        .filter(Boolean)
+        .join("; "),
+    });
 
     return res.status(200).json({
       message: "Credentials updated",

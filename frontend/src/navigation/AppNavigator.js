@@ -19,6 +19,7 @@ import AdminBilikTab from "../screens/AdminBilikTab";
 import AdminAlertsTab from "../screens/AdminAlertsTab";
 import AdminSensorTab from "../screens/AdminSensorTab";
 import AdminWaterpumpTab from "../screens/AdminWaterpumpTab";
+import AdminAuditLogTab from "../screens/AdminAuditLogTab";
 import AdminProfile from "../screens/AdminProfile";
 import { useApp } from "../context/AppContext";
 import { useI18n } from "../i18n";
@@ -67,6 +68,12 @@ const ADMIN_NAV_ITEMS = [
     activeIcon: "water",
   },
   {
+    key: "AdminAudit",
+    label: "Audit Log",
+    icon: "document-text-outline",
+    activeIcon: "document-text",
+  },
+  {
     key: "AdminProfile",
     label: "Profile",
     icon: "person-outline",
@@ -106,6 +113,8 @@ function renderAdminScreen(key) {
       return <AdminAlertsTab />;
     case "AdminWaterpump":
       return <AdminWaterpumpTab />;
+    case "AdminAudit":
+      return <AdminAuditLogTab />;
     case "AdminProfile":
       return <AdminProfile />;
     default:
@@ -273,6 +282,11 @@ function AdminTabs({ navigation }) {
         name="AdminWaterpump"
         component={AdminWaterpumpTab}
         options={{ tabBarLabel: t("Pump") }}
+      />
+      <AdminTab.Screen
+        name="AdminAudit"
+        component={AdminAuditLogTab}
+        options={{ tabBarLabel: t("Audit") }}
       />
       <AdminTab.Screen
         name="AdminProfile"

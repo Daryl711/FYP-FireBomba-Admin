@@ -21,7 +21,8 @@ exports.getAllAlerts = async () => {
   }));
 };
 
-// Flips the admin's acknowledged flag. Returns the number of alerts changed.
+// Flips the admin's acknowledged flag. Returns the updated alert
+// ({ alert_id, warning_title, is_read }) or null if it did not exist.
 exports.acknowledgeAlert = async (alertId) => {
   const { data: alert, error: readError } = await supabase
     .from("alert_notifications")
@@ -30,26 +31,29 @@ exports.acknowledgeAlert = async (alertId) => {
     .maybeSingle();
 
   if (readError) throw readError;
-  if (!alert) return 0;
+  if (!alert) return null;
 
   const { data, error } = await supabase
     .from("alert_notifications")
     .update({ is_read: !alert.is_read })
     .eq("alert_id", alertId)
-    .select("alert_id");
+    .select("alert_id, warning_title, is_read")
+    .maybeSingle();
 
   if (error) throw error;
-  return data.length;
+  return data;
 };
 
 // Removes the alert for everyone (user_notifications rows cascade).
+// Returns the deleted alert ({ alert_id, warning_title }) or null.
 exports.deleteAlert = async (alertId) => {
   const { data, error } = await supabase
     .from("alert_notifications")
     .delete()
     .eq("alert_id", alertId)
-    .select("alert_id");
+    .select("alert_id, warning_title")
+    .maybeSingle();
 
   if (error) throw error;
-  return data.length;
+  return data;
 };

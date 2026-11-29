@@ -38,7 +38,7 @@ exports.deleteBilik = async (bilikId) => {
     .from("bilik")
     .delete()
     .eq("bilik_id", bilikId)
-    .select("bilik_id")
+    .select("bilik_id, bilik_number, household_name")
     .maybeSingle();
 
   if (error) throw error;

@@ -59,6 +59,11 @@ const TUTORIAL_STEPS = [
     body: "The Pump page shows whether each room's water pump is on or off and when it last changed.",
   },
   {
+    icon: "document-text-outline",
+    title: "7. Review the audit log",
+    body: "The Audit Log page records every change an admin makes to biliks, rooms, users, alerts and their own account, with who made it and when.",
+  },
+  {
     icon: "refresh-outline",
     title: "Tip: refreshing data",
     body: "Pull down on any list to refresh it. Sensors and pumps also refresh on their own; change how often under Settings below.",
@@ -79,6 +84,7 @@ const START_PAGE_OPTIONS = [
   { value: "AdminSensors", label: "Sensors" },
   { value: "AdminAlerts", label: "Alerts" },
   { value: "AdminWaterpump", label: "Pump" },
+  { value: "AdminAudit", label: "Audit Log" },
 ];
 
 function getInitials(name) {

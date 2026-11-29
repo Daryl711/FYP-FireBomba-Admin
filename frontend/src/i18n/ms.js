@@ -49,6 +49,8 @@ const ms = {
   Profile: "Profil",
   Logout: "Log Keluar",
   "Admin Panel": "Panel Admin",
+  "Audit Log": "Log Audit",
+  Audit: "Audit",
 
   // ---- Login ----
   "Admin Portal": "Portal Admin",
@@ -208,6 +210,23 @@ const ms = {
   "Warning Title": "Tajuk Amaran",
   "No alerts found.": "Tiada amaran ditemui.",
 
+  // ---- Audit log ----
+  "Failed to fetch audit logs": "Gagal mendapatkan log audit",
+  "Track every change made by admins":
+    "Jejak setiap perubahan yang dibuat oleh admin",
+  "Search by admin, action or name...":
+    "Cari mengikut admin, tindakan atau nama...",
+  "All Types": "Semua Jenis",
+  Account: "Akaun",
+  Updated: "Dikemas Kini",
+  Deleted: "Dipadam",
+  Assigned: "Ditetapkan",
+  Other: "Lain-lain",
+  Activity: "Aktiviti",
+  "by {admin}": "oleh {admin}",
+  "Unknown admin": "Admin tidak diketahui",
+  "No audit logs found.": "Tiada log audit ditemui.",
+
   // ---- Water pump ----
   "Failed to fetch actuators": "Gagal mendapatkan senarai pam air",
   "On First": "Hidup Dahulu",
@@ -296,6 +315,9 @@ const ms = {
   "6. Check water pumps": "6. Semak pam air",
   "The Pump page shows whether each room's water pump is on or off and when it last changed.":
     "Halaman Pam menunjukkan sama ada pam air setiap ruang hidup atau mati dan bila ia terakhir berubah.",
+  "7. Review the audit log": "7. Semak log audit",
+  "The Audit Log page records every change an admin makes to biliks, rooms, users, alerts and their own account, with who made it and when.":
+    "Halaman Log Audit merekodkan setiap perubahan yang dibuat oleh admin pada bilik, ruang, pengguna, amaran dan akaun mereka sendiri, termasuk siapa yang membuatnya dan bila.",
   "Tip: refreshing data": "Tip: memuat semula data",
   "Pull down on any list to refresh it. Sensors and pumps also refresh on their own; change how often under Settings below.":
     "Tarik ke bawah pada mana-mana senarai untuk memuat semula. Sensor dan pam juga dimuat semula secara automatik; tukar kekerapannya di bawah Tetapan.",

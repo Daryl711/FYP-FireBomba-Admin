@@ -2,6 +2,10 @@ const bcrypt = require("bcryptjs");
 const User = require("../models/User");
 const AdminUser = require("../models/adminUser");
 const supabase = require('../config/supabase');
+const AuditLog = require("../models/auditLog");
+
+const placementDetails = (assignment) =>
+  `Bilik: ${assignment.bilikNumber}; Room: ${assignment.roomName}`;
 
 const parseId = (value) => {
   if (value === undefined || value === null || value === "") return null;
@@ -21,8 +25,8 @@ const resolveAssignment = async (rawBilikId, rawRoomId) => {
   if (roomId === null) return { error: "Room is required" };
 
   const [bilikResult, roomResult] = await Promise.all([
-    supabase.from("bilik").select("bilik_id").eq("bilik_id", bilikId).maybeSingle(),
-    supabase.from("rooms").select("room_id, bilik_id").eq("room_id", roomId).maybeSingle(),
+    supabase.from("bilik").select("bilik_id, bilik_number").eq("bilik_id", bilikId).maybeSingle(),
+    supabase.from("rooms").select("room_id, bilik_id, name").eq("room_id", roomId).maybeSingle(),
   ]);
   if (bilikResult.error) throw bilikResult.error;
   if (roomResult.error) throw roomResult.error;
@@ -33,7 +37,12 @@ const resolveAssignment = async (rawBilikId, rawRoomId) => {
     return { error: "Room does not belong to the selected bilik" };
   }
 
-  return { bilikId, roomId };
+  return {
+    bilikId,
+    roomId,
+    bilikNumber: bilikResult.data.bilik_number,
+    roomName: roomResult.data.name,
+  };
 };
 
 exports.getUsers = async (req, res) => {
@@ -75,6 +84,14 @@ exports.assignUser = async (req, res) => {
       assignment.roomId,
     );
     if (!user) return res.status(404).json({ error: "User not found" });
+
+    await AuditLog.record(req, {
+      action: "ASSIGN",
+      targetType: "USER",
+      targetId: user.user_id,
+      targetName: user.full_name || user.email,
+      details: placementDetails(assignment),
+    });
 
     res.json({ message: "User assignment updated", user });
   } catch (error) {
@@ -164,6 +181,14 @@ exports.createUser = async (req, res) => {
         error: "Failed to create user role",
       });
     }
+
+    await AuditLog.record(req, {
+      action: "CREATE",
+      targetType: "USER",
+      targetId: userId,
+      targetName: full_name,
+      details: `${email}; ${placementDetails(assignment)}`,
+    });
 
     return res.status(201).json({
       message: "User created successfully",

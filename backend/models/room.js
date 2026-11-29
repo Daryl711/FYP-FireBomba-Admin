@@ -64,12 +64,34 @@ exports.updateRoom = async (roomId, name, status, cameraEnabled, bilikId, device
   return data?.room_id ?? null;
 };
 
-exports.deleteRoom = async (roomId) => {
-  const { error } = await supabase.from("rooms").delete().eq("room_id", roomId);
+// One room with its bilik number, or null. Used to describe changes in the
+// audit log.
+exports.getRoomById = async (roomId) => {
+  const { data, error } = await supabase
+    .from("rooms")
+    .select(`${ROOM_COLUMNS}, bilik(bilik_number)`)
+    .eq("room_id", roomId)
+    .maybeSingle();
 
   if (error) {
     throw error;
   }
 
-  return true;
+  return data;
+};
+
+// Returns the deleted room ({ room_id, name }) or null if it did not exist.
+exports.deleteRoom = async (roomId) => {
+  const { data, error } = await supabase
+    .from("rooms")
+    .delete()
+    .eq("room_id", roomId)
+    .select("room_id, name")
+    .maybeSingle();
+
+  if (error) {
+    throw error;
+  }
+
+  return data;
 };
