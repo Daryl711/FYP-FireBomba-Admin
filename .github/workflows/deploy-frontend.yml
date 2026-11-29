@@ -115,10 +115,28 @@ jobs:
             # visitors don't get a new index.html pointing at missing assets.
             sudo rsync -a --delete --delay-updates "$DEPLOY_DIR/site/" "$WEB_ROOT/"
             sudo chmod -R a+rX "$WEB_ROOT"
+            echo "Files published"
 
-            echo "==> Checking Nginx serves the new build"
-            curl -fsS -o /dev/null -w "HTTP %{http_code}\n" http://127.0.0.1/
-            echo "Frontend deploy OK"
+      # Check the public site (same origin as the API URL) from the runner.
+      # Probing http://127.0.0.1/ on the server doesn't work: after certbot,
+      # port 80 only redirects/404s and the HTTPS block matches by hostname.
+      - name: Verify live site serves the new build
+        env:
+          SITE_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
+        run: |
+          set -euo pipefail
+          bundle=$(grep -o '_expo/static/js/web/[^"]*\.js' frontend/dist/index.html | head -1)
+          echo "Expecting $bundle at $SITE_URL"
+          for i in $(seq 1 5); do
+            if curl -fsS "$SITE_URL/" | grep -qF "$bundle" && curl -fsS -o /dev/null "$SITE_URL/$bundle"; then
+              echo "Frontend deploy OK"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::$SITE_URL is not serving $bundle"
+          curl -sS -i "$SITE_URL/" | head -20 || true
+          exit 1
 
       - name: Remove runner from port 22
         if: always() && steps.ip.outputs.ip != ''
