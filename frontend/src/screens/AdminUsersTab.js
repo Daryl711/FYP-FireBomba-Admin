@@ -167,7 +167,7 @@ export default function AdminUserScreen() {
 
 	const authHeader = { Authorization: `Bearer ${user?.token}` };
 
-	const fetchUsers = useCallback(async () => {
+	const fetchUsers = useCallback(async ({ silent = false } = {}) => {
 		try {
 			const [usersRes, bilikRes, roomsRes] = await Promise.all([
 				fetch(`${API_BASE_URL}/api/user`, { headers: authHeader }),
@@ -208,12 +208,30 @@ export default function AdminUserScreen() {
 			}));
 			setUsers(mapped);
 		} catch (err) {
-			Alert.alert(t('Error'), err.message);
+			if (!silent) Alert.alert(t('Error'), err.message);
 		}
 	}, [user?.token, t]);
 
 	useEffect(() => {
 		fetchUsers().finally(() => setLoading(false));
+	}, [fetchUsers]);
+
+	// Residents sign up from the mobile app, so pick up new accounts without
+	// a manual reload: refetch when the browser tab regains focus and every 30s.
+	useEffect(() => {
+		if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
+		const onFocus = () => fetchUsers({ silent: true });
+		const onVisible = () => document.visibilityState === 'visible' && fetchUsers({ silent: true });
+		window.addEventListener('focus', onFocus);
+		document.addEventListener('visibilitychange', onVisible);
+		const timer = setInterval(() => {
+			if (document.visibilityState === 'visible') fetchUsers({ silent: true });
+		}, 30000);
+		return () => {
+			window.removeEventListener('focus', onFocus);
+			document.removeEventListener('visibilitychange', onVisible);
+			clearInterval(timer);
+		};
 	}, [fetchUsers]);
 
 	const onRefresh = useCallback(async () => {
@@ -827,7 +845,7 @@ const styles = StyleSheet.create({
 	assignBilikText: { fontSize: 13, fontWeight: '600', color: '#111827' },
 	assignRoomText: { fontSize: 12, color: '#6b7280', marginTop: 1 },
 	unassignedText: { fontSize: 12, color: '#9ca3af' },
-	rowUnassigned: { backgroundColor: '#fffbeb' },
+	rowUnassigned: { backgroundColor: '#fef3c7', borderLeftWidth: 4, borderLeftColor: '#f59e0b', paddingLeft: 12 },
 	noRoomBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 20, backgroundColor: '#fef3c7' },
 	noRoomText: { fontSize: 12, fontWeight: '600', color: '#b45309' },
 	assignBtnUrgent: { backgroundColor: '#fef3c7' },
