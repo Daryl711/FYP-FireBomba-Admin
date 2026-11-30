@@ -13,6 +13,11 @@ const auditRouter = require("./routes/audit.routes");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Nginx on the same host proxies requests and sets X-Forwarded-For. Trusting
+// only loopback makes req.ip the real client IP (needed by express-rate-limit)
+// without letting outside clients spoof the header.
+app.set("trust proxy", "loopback");
+
 // Only the production admin site may call the API from a browser.
 // For local development, override with CORS_ORIGINS in .env (comma-separated),
 // e.g. CORS_ORIGINS=http://localhost:8081
