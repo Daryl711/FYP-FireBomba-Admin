@@ -1,46 +1,37 @@
 const supabase = require("../config/supabase");
 
-const LOG_COLUMNS =
-  "log_id, user_id, performed_by, action, entity, entity_id, sensor_type, room_name, details, created_at";
+// How many rows GET /api/audit-logs returns, newest first.
+const MAX_LOGS = Number(process.env.AUDIT_LOG_LIMIT) || 500;
 
-const formatDetails = (details) =>
-  details
-    ? Object.entries(details)
-        .map(([key, value]) => `${key}: ${value ?? "—"}`)
-        .join(", ")
-    : null;
-
-// Records an admin action. Never throws: a failed audit write should not
-// fail the request that triggered it.
-exports.logAction = async (admin, action, entity, entityId = null, details = null) => {
+// Records one admin action. `req` supplies who did it (set by the auth
+// middleware). Never throws: a failed audit write is logged to the console
+// but must not undo or fail the change the admin already made.
+exports.record = async (req, { action, targetType, targetId, targetName, details }) => {
   try {
     const { error } = await supabase.from("audit_logs").insert({
-      user_id: admin?.id ?? null,
-      performed_by: admin?.email ?? null,
+      admin_id: req.user?.id ?? null,
+      performed_by: req.user?.email ?? null,
       action,
-      entity,
-      entity_id: entityId == null ? null : String(entityId),
-      details: formatDetails(details),
+      target_type: targetType,
+      target_id: targetId == null ? null : String(targetId),
+      target_name: targetName ?? null,
+      details: details || null,
     });
-
     if (error) throw error;
-  } catch (error) {
-    console.error("Audit log write failed:", error);
+  } catch (err) {
+    console.error("Audit log write failed:", err);
   }
 };
 
-exports.getLogs = async ({ entity, action, limit = 50, offset = 0 } = {}) => {
-  let query = supabase
+exports.getLogs = async () => {
+  const { data, error } = await supabase
     .from("audit_logs")
-    .select(LOG_COLUMNS, { count: "exact" })
+    .select(
+      "log_id, admin_id, performed_by, action, target_type, target_id, target_name, details, created_at",
+    )
     .order("created_at", { ascending: false })
-    .range(offset, offset + limit - 1);
-
-  if (entity) query = query.eq("entity", entity);
-  if (action) query = query.eq("action", action);
-
-  const { data, error, count } = await query;
+    .limit(MAX_LOGS);
 
   if (error) throw error;
-  return { logs: data, total: count };
+  return data;
 };

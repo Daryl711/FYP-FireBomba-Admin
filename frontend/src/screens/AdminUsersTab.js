@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
+import { useI18n } from '../i18n';
 import { API_BASE_URL } from '../../constants/api';
 import { showAlert } from "../utils/alert";
 import { apiFetch } from "../config/api";
@@ -40,20 +41,112 @@ function formatDate(dateStr) {
 	return new Date(dateStr).toISOString().slice(0, 10);
 }
 
-const EMPTY_FORM = { fullName: '', email: '', password: '', role: 'User', bilikId: null };
+const EMPTY_FORM = { fullName: '', email: '', password: '', role: 'User', bilikId: null, roomId: null };
 
 function formatBilik(bilik) {
-	if (!bilik) return 'No Bilik assigned';
+	if (!bilik) return '';
 	return bilik.household ? `${bilik.number} · ${bilik.household}` : bilik.number;
+}
+
+// A normal user must live in a specific room; admins don't need one.
+function needsRoom(u) {
+	return u.role !== 'admin' && u.roomId == null;
+}
+
+// Bilik dropdown followed by a Room dropdown limited to rooms in that bilik.
+// Both are required. Changing the bilik clears the room so the pair stays consistent.
+function AssignmentPicker({ bilikOptions, roomOptions, bilikId, roomId, onChange }) {
+	const { t } = useI18n();
+	const [openMenu, setOpenMenu] = useState(null);
+	const selectedBilik = bilikOptions.find((b) => b.id === bilikId);
+	const roomsInBilik = roomOptions.filter((r) => r.bilikId === bilikId);
+	const selectedRoom = roomsInBilik.find((r) => r.id === roomId);
+	const roomDisabled = bilikId == null;
+
+	const toggle = (menu) => setOpenMenu((cur) => (cur === menu ? null : menu));
+
+	return (
+		<View>
+			<Text style={styles.fieldLabel}>{t('Bilik')}</Text>
+			<TouchableOpacity
+				style={styles.selectBox}
+				onPress={() => toggle('bilik')}
+				accessibilityRole="button"
+				accessibilityLabel={t('Select bilik')}
+			>
+				<Text style={[styles.selectText, !selectedBilik && styles.selectPlaceholder]} numberOfLines={1}>
+					{selectedBilik ? formatBilik(selectedBilik) : t('Select a bilik')}
+				</Text>
+				<Ionicons name={openMenu === 'bilik' ? 'chevron-up' : 'chevron-down'} size={16} color="#6b7280" />
+			</TouchableOpacity>
+			{openMenu === 'bilik' ? (
+				<View style={styles.selectOptions}>
+					<ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled">
+						{bilikOptions.map((b) => (
+							<TouchableOpacity
+								key={b.id}
+								style={styles.selectOption}
+								onPress={() => {
+									onChange({ bilikId: b.id, roomId: b.id === bilikId ? roomId : null });
+									setOpenMenu(null);
+								}}
+							>
+								<Text style={[styles.selectOptionText, b.id === bilikId && styles.selectOptionActive]} numberOfLines={1}>
+									{formatBilik(b)}
+								</Text>
+							</TouchableOpacity>
+						))}
+					</ScrollView>
+				</View>
+			) : null}
+
+			<Text style={styles.fieldLabel}>{t('Room')}</Text>
+			<TouchableOpacity
+				style={[styles.selectBox, roomDisabled && styles.selectBoxDisabled]}
+				onPress={() => toggle('room')}
+				disabled={roomDisabled}
+				accessibilityRole="button"
+				accessibilityLabel={t('Select room')}
+			>
+				<Text style={[styles.selectText, !selectedRoom && styles.selectPlaceholder]} numberOfLines={1}>
+					{roomDisabled
+						? t('Select a bilik first')
+						: selectedRoom
+							? selectedRoom.name
+							: roomsInBilik.length
+								? t('Select a room')
+								: t('No rooms in this bilik — add one in the Rooms tab')}
+				</Text>
+				<Ionicons name={openMenu === 'room' ? 'chevron-up' : 'chevron-down'} size={16} color="#6b7280" />
+			</TouchableOpacity>
+			{openMenu === 'room' && !roomDisabled ? (
+				<View style={styles.selectOptions}>
+					<ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled">
+						{roomsInBilik.map((r) => (
+							<TouchableOpacity
+								key={r.id}
+								style={styles.selectOption}
+								onPress={() => { onChange({ bilikId, roomId: r.id }); setOpenMenu(null); }}
+							>
+								<Text style={[styles.selectOptionText, r.id === roomId && styles.selectOptionActive]} numberOfLines={1}>
+									{r.name}
+								</Text>
+							</TouchableOpacity>
+						))}
+					</ScrollView>
+				</View>
+			) : null}
+		</View>
+	);
 }
 
 export default function AdminUserScreen() {
 	const { user } = useApp();
+	const { t } = useI18n();
 	const { width } = useWindowDimensions();
 	const isWide = Platform.OS === 'web' && width >= 768;
 
 	const [users, setUsers] = useState([]);
-	const [bilikOptions, setBilikOptions] = useState([]);
 	const [loading, setLoading] = useState(true);
 	const [refreshing, setRefreshing] = useState(false);
 	const [search, setSearch] = useState('');
@@ -64,25 +157,46 @@ export default function AdminUserScreen() {
 	const [form, setForm] = useState(EMPTY_FORM);
 	const [formError, setFormError] = useState('');
 	const [submitting, setSubmitting] = useState(false);
-	const [editingUser, setEditingUser] = useState(null);
-	const [bilikMenuOpen, setBilikMenuOpen] = useState(false);
+
+	const [bilikOptions, setBilikOptions] = useState([]);
+	const [roomOptions, setRoomOptions] = useState([]);
+
+	const [assignTarget, setAssignTarget] = useState(null);
+	const [assignForm, setAssignForm] = useState({ bilikId: null, roomId: null });
+	const [assignError, setAssignError] = useState('');
+	const [assigning, setAssigning] = useState(false);
+	const [unassignedOnly, setUnassignedOnly] = useState(false);
 
 	const authHeader = { Authorization: `Bearer ${user?.token}` };
 
-	const fetchUsers = useCallback(async () => {
+	const fetchUsers = useCallback(async ({ silent = false } = {}) => {
 		try {
-			const [usersRes, bilikRes] = await Promise.all([
+			const [usersRes, bilikRes, roomsRes] = await Promise.all([
 				apiFetch(`${API_BASE_URL}/api/user`, { headers: authHeader }),
 				apiFetch(`${API_BASE_URL}/api/bilik`, { headers: authHeader }),
+				apiFetch(`${API_BASE_URL}/api/rooms`, { headers: authHeader }),
 			]);
-			const [data, bilikData] = await Promise.all([usersRes.json(), bilikRes.json()]);
-			if (!usersRes.ok) throw new Error(data.error || 'Failed to fetch users');
-			if (!bilikRes.ok) throw new Error(bilikData.error || 'Failed to fetch bilik');
+			const [data, bilikData, roomsData] = await Promise.all([
+				usersRes.json(),
+				bilikRes.json(),
+				roomsRes.json(),
+			]);
+			if (!usersRes.ok) throw new Error(t(data.error || 'Failed to fetch users'));
+			if (!bilikRes.ok) throw new Error(t(bilikData.error || 'Failed to fetch bilik'));
+			if (!roomsRes.ok) throw new Error(t(roomsData.error || 'Failed to fetch rooms'));
+
 			setBilikOptions(
 				bilikData.bilik.map((b) => ({
 					id: b.bilik_id,
 					number: b.bilik_number,
 					household: b.household_name,
+				})),
+			);
+			setRoomOptions(
+				roomsData.rooms.map((r) => ({
+					id: r.room_id,
+					name: r.name,
+					bilikId: r.bilik_id,
 				})),
 			);
 			const mapped = data.users.map((u) => ({
@@ -91,17 +205,35 @@ export default function AdminUserScreen() {
 				email: u.email,
 				role: (u.role || 'user').toLowerCase(),
 				created: formatDate(u.created_at),
-				bilikId: u.bilik_id,
-				bilik: u.bilik ? { number: u.bilik.bilik_number, household: u.bilik.household_name } : null,
+				bilikId: u.bilik_id ?? null,
+				roomId: u.room_id ?? null,
 			}));
 			setUsers(mapped);
 		} catch (err) {
-			showAlert('Error', err.message);
+			if (!silent) showAlert(t('Error'), err.message);
 		}
-	}, [user?.token]);
+	}, [user?.token, t]);
 
 	useEffect(() => {
 		fetchUsers().finally(() => setLoading(false));
+	}, [fetchUsers]);
+
+	// Residents sign up from the mobile app, so pick up new accounts without
+	// a manual reload: refetch when the browser tab regains focus and every 30s.
+	useEffect(() => {
+		if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
+		const onFocus = () => fetchUsers({ silent: true });
+		const onVisible = () => document.visibilityState === 'visible' && fetchUsers({ silent: true });
+		window.addEventListener('focus', onFocus);
+		document.addEventListener('visibilitychange', onVisible);
+		const timer = setInterval(() => {
+			if (document.visibilityState === 'visible') fetchUsers({ silent: true });
+		}, 30000);
+		return () => {
+			window.removeEventListener('focus', onFocus);
+			document.removeEventListener('visibilitychange', onVisible);
+			clearInterval(timer);
+		};
 	}, [fetchUsers]);
 
 	const onRefresh = useCallback(async () => {
@@ -110,33 +242,40 @@ export default function AdminUserScreen() {
 		setRefreshing(false);
 	}, [fetchUsers]);
 
-	const activeCount = users.length;
 	const adminCount = users.filter((u) => u.role === 'admin').length;
 	const totalUsers = users.length;
+	const unassignedCount = users.filter(needsRoom).length;
+
+	useEffect(() => {
+		if (unassignedCount === 0) setUnassignedOnly(false);
+	}, [unassignedCount]);
 
 	const filtered = useMemo(() => {
 		const q = search.trim().toLowerCase();
-		const res = users.filter((u) =>
-			`${u.name} ${u.email} ${u.bilik?.number || ''} ${u.bilik?.household || ''}`.toLowerCase().includes(q),
-		);
+		const res = users.filter((u) => {
+			if (unassignedOnly && !needsRoom(u)) return false;
+			const bilik = bilikOptions.find((b) => b.id === u.bilikId);
+			const room = roomOptions.find((r) => r.id === u.roomId);
+			return `${u.name} ${u.email} ${formatBilik(bilik)} ${room?.name || ''}`.toLowerCase().includes(q);
+		});
 		return [...res].sort((a, b) => {
 			if (sortBy === 'created') return new Date(a.created).getTime() - new Date(b.created).getTime();
 			const nameResult = a.name.localeCompare(b.name);
 			if (nameResult !== 0) return nameResult;
 			return new Date(a.created).getTime() - new Date(b.created).getTime();
 		});
-	}, [users, search, sortBy]);
+	}, [users, bilikOptions, roomOptions, search, sortBy, unassignedOnly]);
 
-	const sortLabel = useMemo(() => (sortBy === 'created' ? 'Sort by Date' : 'Sort by Name'), [sortBy]);
+	const sortLabel = useMemo(() => (sortBy === 'created' ? t('Sort by Date') : t('Sort by Name')), [sortBy, t]);
 
 	const handleDeleteUser = useCallback((userId, userName) => {
 		showAlert(
-			'Delete User',
-			`Delete ${userName}? This action cannot be undone.`,
+			t('Delete User'),
+			t('Delete {name}? Their login will also be removed. This action cannot be undone.', { name: userName }),
 			[
-				{ text: 'Cancel', style: 'cancel' },
+				{ text: t('Cancel'), style: 'cancel' },
 				{
-					text: 'Delete',
+					text: t('Delete'),
 					style: 'destructive',
 					onPress: async () => {
 						try {
@@ -145,71 +284,74 @@ export default function AdminUserScreen() {
 								headers: authHeader,
 							});
 							if (!res.ok) {
-								const data = await res.json();
-								showAlert('Error', data.error || 'Failed to delete user');
+								const data = await res.json().catch(() => ({}));
+								showAlert(t('Error'), t(data.error || 'Failed to delete user'));
 								return;
 							}
 							setUsers((cur) => cur.filter((e) => e.id !== userId));
 						} catch {
-							showAlert('Error', 'Unable to connect to server.');
+							showAlert(t('Error'), t('Unable to connect to server.'));
 						}
 					},
 				},
 			],
 		);
-	}, [user?.token]);
+	}, [user?.token, t]);
 
 	const openAddModal = () => {
-		setEditingUser(null);
 		setForm(EMPTY_FORM);
 		setFormError('');
-		setBilikMenuOpen(false);
 		setModalVisible(true);
 	};
 
-	const openAssignModal = (item) => {
-		setEditingUser(item);
-		setForm({ ...EMPTY_FORM, bilikId: item.bilikId ?? null });
-		setFormError('');
-		setBilikMenuOpen(false);
-		setModalVisible(true);
+	const openAssignModal = (target) => {
+		setAssignTarget(target);
+		setAssignForm({ bilikId: target.bilikId, roomId: target.roomId });
+		setAssignError('');
 	};
 
-	const handleAssignBilik = async () => {
-		setFormError('');
-		if (form.bilikId == null) {
-			setFormError('Please select a bilik.');
+	const handleAssign = async () => {
+		if (!assignTarget) return;
+		setAssignError('');
+		if (assignForm.bilikId == null || assignForm.roomId == null) {
+			setAssignError(t('Select both a bilik and the room this user lives in.'));
 			return;
 		}
-		setSubmitting(true);
+		setAssigning(true);
 		try {
-			const res = await apiFetch(`${API_BASE_URL}/api/user/${editingUser.id}/bilik`, {
+			const res = await apiFetch(`${API_BASE_URL}/api/user/${assignTarget.id}/assignment`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json', ...authHeader },
-				body: JSON.stringify({ bilik_id: form.bilikId }),
+				body: JSON.stringify({ bilik_id: assignForm.bilikId, room_id: assignForm.roomId }),
 			});
 			const data = await res.json();
 			if (!res.ok) {
-				setFormError(data.error || 'Failed to assign bilik');
+				setAssignError(t(data.error || 'Failed to update assignment'));
 				return;
 			}
-			setModalVisible(false);
-			await fetchUsers();
+			setUsers((cur) =>
+				cur.map((u) =>
+					u.id === assignTarget.id
+						? { ...u, bilikId: data.user.bilik_id ?? null, roomId: data.user.room_id ?? null }
+						: u,
+				),
+			);
+			setAssignTarget(null);
 		} catch {
-			setFormError('Unable to connect to server.');
+			setAssignError(t('Unable to connect to server.'));
 		} finally {
-			setSubmitting(false);
+			setAssigning(false);
 		}
 	};
 
 	const handleAddUser = async () => {
 		setFormError('');
 		if (!form.fullName.trim() || !form.email.trim() || !form.password) {
-			setFormError('Full name, email, and password are required.');
+			setFormError(t('Full name, email, and password are required.'));
 			return;
 		}
-		if (form.bilikId == null) {
-			setFormError('Please assign a bilik.');
+		if (form.bilikId == null || form.roomId == null) {
+			setFormError(t('Assign the user to a bilik and room.'));
 			return;
 		}
 		setSubmitting(true);
@@ -221,19 +363,20 @@ export default function AdminUserScreen() {
 					full_name: form.fullName.trim(),
 					email: form.email.trim().toLowerCase(),
 					password: form.password,
-					role: form.role.toLowerCase(),
+					role: form.role,
 					bilik_id: form.bilikId,
+					room_id: form.roomId,
 				}),
 			});
 			const data = await res.json();
 			if (!res.ok) {
-				setFormError(data.error || 'Failed to create user');
+				setFormError(t(data.error || 'Failed to create user'));
 				return;
 			}
 			setModalVisible(false);
 			await fetchUsers();
 		} catch {
-			setFormError('Unable to connect to server.');
+			setFormError(t('Unable to connect to server.'));
 		} finally {
 			setSubmitting(false);
 		}
@@ -243,9 +386,12 @@ export default function AdminUserScreen() {
 		const avatarColor = getAvatarColor(item.name);
 		const initials = getInitials(item.name);
 		const isEven = index % 2 === 0;
+		const bilik = bilikOptions.find((b) => b.id === item.bilikId);
+		const room = roomOptions.find((r) => r.id === item.roomId);
+		const missingRoom = needsRoom(item);
 
 		return (
-			<View style={[styles.row, isEven && styles.rowEven]}>
+			<View style={[styles.row, isEven && styles.rowEven, missingRoom && styles.rowUnassigned]}>
 				<View style={styles.colLarge}>
 					<View style={styles.userInfo}>
 						<View style={[styles.avatar, { backgroundColor: avatarColor }]}>
@@ -258,18 +404,32 @@ export default function AdminUserScreen() {
 					</View>
 				</View>
 
-				<View style={styles.colBilik}>
-					<Text style={[styles.bilikText, !item.bilik && styles.bilikTextEmpty]} numberOfLines={1}>
-						{formatBilik(item.bilik)}
-					</Text>
-				</View>
-
 				<View style={styles.colSmall}>
 					<View style={[styles.badge, item.role === 'admin' ? styles.roleBadgeAdmin : styles.roleBadgeUser]}>
 						<Text style={[styles.badgeText, item.role === 'admin' ? styles.badgeTextAdmin : styles.badgeTextUser]}>
-							{item.role}
+							{t(item.role)}
 						</Text>
 					</View>
+				</View>
+
+				<View style={styles.colAssign}>
+					{missingRoom ? (
+						<TouchableOpacity
+							style={styles.noRoomBadge}
+							onPress={() => openAssignModal(item)}
+							accessibilityLabel={t('{name} has no room. Assign one', { name: item.name })}
+						>
+							<Ionicons name="alert-circle" size={13} color="#b45309" />
+							<Text style={styles.noRoomText} numberOfLines={1}>{t('No room')}</Text>
+						</TouchableOpacity>
+					) : room ? (
+						<>
+							<Text style={styles.assignBilikText} numberOfLines={1}>{bilik?.number ?? '—'}</Text>
+							<Text style={styles.assignRoomText} numberOfLines={1}>{room.name}</Text>
+						</>
+					) : (
+						<Text style={styles.unassignedText}>—</Text>
+					)}
 				</View>
 
 				<View style={styles.colMedium}>
@@ -279,18 +439,21 @@ export default function AdminUserScreen() {
 				<View style={styles.colAction}>
 					<View style={styles.actionButtons}>
 						<TouchableOpacity
-							style={styles.editBtn}
+							style={[styles.assignBtn, missingRoom && styles.assignBtnUrgent]}
 							onPress={() => openAssignModal(item)}
-							accessibilityLabel={`Assign bilik to ${item.name}`}
+							accessibilityLabel={t('Assign {name} to bilik and room', { name: item.name })}
 						>
-							<Ionicons name="home-outline" size={16} color="#2563eb" />
+							<Ionicons name="home-outline" size={16} color={missingRoom ? '#b45309' : '#0369a1'} />
 						</TouchableOpacity>
-						<TouchableOpacity
-							style={styles.deleteBtn}
-							onPress={() => handleDeleteUser(item.id, item.name)}
-						>
-							<Ionicons name="trash-outline" size={16} color="#e53935" />
-						</TouchableOpacity>
+						{item.role !== 'admin' && (
+							<TouchableOpacity
+								style={styles.deleteBtn}
+								onPress={() => handleDeleteUser(item.id, item.name)}
+								accessibilityLabel={t('Delete {name}', { name: item.name })}
+							>
+								<Ionicons name="trash-outline" size={16} color="#e53935" />
+							</TouchableOpacity>
+						)}
 					</View>
 				</View>
 			</View>
@@ -305,21 +468,14 @@ export default function AdminUserScreen() {
 				<View style={styles.modalOverlay}>
 					<View style={[styles.modalCard, isWide && styles.modalCardWeb]}>
 						<View style={styles.modalHeader}>
-							<Text style={styles.modalTitle}>{editingUser ? 'Assign Bilik' : 'Add New User'}</Text>
+							<Text style={styles.modalTitle}>{t('Add New User')}</Text>
 							<TouchableOpacity onPress={() => setModalVisible(false)}>
 								<Ionicons name="close" size={22} color="#374151" />
 							</TouchableOpacity>
 						</View>
 
 						<ScrollView keyboardShouldPersistTaps="handled">
-							{editingUser ? (
-								<View style={styles.assignUserInfo}>
-									<Text style={styles.nameText}>{editingUser.name}</Text>
-									<Text style={styles.emailText}>{editingUser.email}</Text>
-								</View>
-							) : (
-							<>
-							<Text style={styles.fieldLabel}>Full Name</Text>
+							<Text style={styles.fieldLabel}>{t('Full Name')}</Text>
 							<TextInput
 								style={styles.fieldInput}
 								placeholder="John Doe"
@@ -328,7 +484,7 @@ export default function AdminUserScreen() {
 								onChangeText={(v) => setForm((f) => ({ ...f, fullName: v }))}
 							/>
 
-							<Text style={styles.fieldLabel}>Email</Text>
+							<Text style={styles.fieldLabel}>{t('Email')}</Text>
 							<TextInput
 								style={styles.fieldInput}
 								placeholder="user@example.com"
@@ -339,17 +495,17 @@ export default function AdminUserScreen() {
 								onChangeText={(v) => setForm((f) => ({ ...f, email: v }))}
 							/>
 
-							<Text style={styles.fieldLabel}>Password</Text>
+							<Text style={styles.fieldLabel}>{t('Password')}</Text>
 							<TextInput
 								style={styles.fieldInput}
-								placeholder="Password"
+								placeholder={t('Password')}
 								placeholderTextColor="#9ca3af"
 								secureTextEntry
 								value={form.password}
 								onChangeText={(v) => setForm((f) => ({ ...f, password: v }))}
 							/>
 
-							<Text style={styles.fieldLabel}>Role</Text>
+							<Text style={styles.fieldLabel}>{t('Role')}</Text>
 							<View style={styles.roleRow}>
 								{['User', 'Admin'].map((r) => (
 									<TouchableOpacity
@@ -357,52 +513,18 @@ export default function AdminUserScreen() {
 										style={[styles.roleOption, form.role === r && styles.roleOptionActive]}
 										onPress={() => setForm((f) => ({ ...f, role: r }))}
 									>
-										<Text style={[styles.roleOptionText, form.role === r && styles.roleOptionTextActive]}>{r}</Text>
+										<Text style={[styles.roleOptionText, form.role === r && styles.roleOptionTextActive]}>{t(r)}</Text>
 									</TouchableOpacity>
 								))}
 							</View>
-							</>
-							)}
 
-							<Text style={styles.fieldLabel}>Bilik</Text>
-							<TouchableOpacity
-								style={styles.bilikSelect}
-								onPress={() => setBilikMenuOpen((open) => !open)}
-								accessibilityRole="button"
-								accessibilityLabel="Select bilik"
-							>
-								<Text style={[styles.bilikSelectText, form.bilikId == null && styles.bilikPlaceholder]} numberOfLines={1}>
-									{form.bilikId == null
-										? 'Select a bilik'
-										: formatBilik(bilikOptions.find((b) => b.id === form.bilikId))}
-								</Text>
-								<Ionicons name={bilikMenuOpen ? 'chevron-up' : 'chevron-down'} size={16} color="#6b7280" />
-							</TouchableOpacity>
-							{bilikMenuOpen ? (
-								<View style={styles.bilikOptions}>
-									<ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled">
-										{bilikOptions.length === 0 ? (
-											<Text style={[styles.bilikOptionText, styles.bilikOption]}>
-												No bilik yet. Create one in the Bilik tab.
-											</Text>
-										) : null}
-										{bilikOptions.map((b) => (
-											<TouchableOpacity
-												key={b.id}
-												style={styles.bilikOption}
-												onPress={() => {
-													setForm((f) => ({ ...f, bilikId: b.id }));
-													setBilikMenuOpen(false);
-												}}
-											>
-												<Text style={[styles.bilikOptionText, form.bilikId === b.id && styles.bilikOptionActive]} numberOfLines={1}>
-													{formatBilik(b)}
-												</Text>
-											</TouchableOpacity>
-										))}
-									</ScrollView>
-								</View>
-							) : null}
+							<AssignmentPicker
+								bilikOptions={bilikOptions}
+								roomOptions={roomOptions}
+								bilikId={form.bilikId}
+								roomId={form.roomId}
+								onChange={(next) => setForm((f) => ({ ...f, ...next }))}
+							/>
 
 							{formError ? (
 								<View style={styles.formErrorWrap}>
@@ -413,13 +535,59 @@ export default function AdminUserScreen() {
 
 							<TouchableOpacity
 								style={[styles.submitBtn, submitting && styles.submitBtnDisabled]}
-								onPress={editingUser ? handleAssignBilik : handleAddUser}
+								onPress={handleAddUser}
 								disabled={submitting}
 							>
 								{submitting ? (
 									<ActivityIndicator color="#fff" size="small" />
 								) : (
-									<Text style={styles.submitBtnText}>{editingUser ? 'Save' : 'Create User'}</Text>
+									<Text style={styles.submitBtnText}>{t('Create User')}</Text>
+								)}
+							</TouchableOpacity>
+						</ScrollView>
+					</View>
+				</View>
+			</Modal>
+
+			<Modal visible={assignTarget != null} animationType="slide" transparent onRequestClose={() => setAssignTarget(null)}>
+				<View style={styles.modalOverlay}>
+					<View style={[styles.modalCard, isWide && styles.modalCardWeb]}>
+						<View style={styles.modalHeader}>
+							<View style={styles.modalTitleWrap}>
+								<Text style={styles.modalTitle}>{t('Assign Bilik & Room')}</Text>
+								<Text style={styles.modalSubtitle} numberOfLines={1}>{assignTarget?.name}</Text>
+							</View>
+							<TouchableOpacity onPress={() => setAssignTarget(null)}>
+								<Ionicons name="close" size={22} color="#374151" />
+							</TouchableOpacity>
+						</View>
+
+						<ScrollView keyboardShouldPersistTaps="handled">
+							<AssignmentPicker
+								key={assignTarget?.id}
+								bilikOptions={bilikOptions}
+								roomOptions={roomOptions}
+								bilikId={assignForm.bilikId}
+								roomId={assignForm.roomId}
+								onChange={(next) => setAssignForm(next)}
+							/>
+
+							{assignError ? (
+								<View style={styles.formErrorWrap}>
+									<Ionicons name="alert-circle-outline" size={14} color="#dc2626" />
+									<Text style={styles.formErrorText}>{assignError}</Text>
+								</View>
+							) : null}
+
+							<TouchableOpacity
+								style={[styles.submitBtn, assigning && styles.submitBtnDisabled]}
+								onPress={handleAssign}
+								disabled={assigning}
+							>
+								{assigning ? (
+									<ActivityIndicator color="#fff" size="small" />
+								) : (
+									<Text style={styles.submitBtnText}>{t('Save Assignment')}</Text>
 								)}
 							</TouchableOpacity>
 						</ScrollView>
@@ -428,30 +596,42 @@ export default function AdminUserScreen() {
 			</Modal>
 
 			<View style={[styles.headerTop, isWide && styles.headerTopWeb]}>
-				<Text style={styles.headerTitle}>User Management</Text>
-				<Text style={styles.headerSubtitle}>Manage users and permissions</Text>
+				<Text style={styles.headerTitle}>{t('User Management')}</Text>
+				<Text style={styles.headerSubtitle}>{t('Manage users and permissions')}</Text>
 				<View style={styles.statsRow}>
 					<View style={styles.statCard}>
 						<View style={styles.statIconWrap}>
 							<Ionicons name="people-outline" size={20} color="rgba(255,255,255,0.9)" />
 						</View>
 						<Text style={styles.statNumber}>{totalUsers}</Text>
-						<Text style={styles.statLabel}>Total Users</Text>
+						<Text style={styles.statLabel}>{t('Total Users')}</Text>
 					</View>
 					<View style={styles.statCard}>
 						<View style={styles.statIconWrap}>
 							<Ionicons name="shield-checkmark-outline" size={20} color="rgba(255,255,255,0.9)" />
 						</View>
 						<Text style={styles.statNumber}>{adminCount}</Text>
-						<Text style={styles.statLabel}>Admins</Text>
+						<Text style={styles.statLabel}>{t('Admins')}</Text>
 					</View>
 					<View style={styles.statCard}>
 						<View style={styles.statIconWrap}>
 							<Ionicons name="person-outline" size={20} color="rgba(255,255,255,0.9)" />
 						</View>
 						<Text style={styles.statNumber}>{totalUsers - adminCount}</Text>
-						<Text style={styles.statLabel}>Normal Users</Text>
+						<Text style={styles.statLabel}>{t('Normal Users')}</Text>
 					</View>
+					<TouchableOpacity
+						style={[styles.statCard, unassignedCount > 0 && styles.statCardWarn]}
+						onPress={() => unassignedCount > 0 && setUnassignedOnly(true)}
+						disabled={unassignedCount === 0}
+						accessibilityLabel={t('{count} users without a room', { count: unassignedCount })}
+					>
+						<View style={styles.statIconWrap}>
+							<Ionicons name="home-outline" size={20} color="rgba(255,255,255,0.9)" />
+						</View>
+						<Text style={styles.statNumber}>{unassignedCount}</Text>
+						<Text style={styles.statLabel}>{t('No Room')}</Text>
+					</TouchableOpacity>
 				</View>
 			</View>
 
@@ -460,7 +640,7 @@ export default function AdminUserScreen() {
 					<View style={styles.searchBox}>
 						<Ionicons name="search" size={16} color="#9ca3af" />
 						<TextInput
-							placeholder="Search by name, email or bilik..."
+							placeholder={t('Search by name or email...')}
 							placeholderTextColor="#9ca3af"
 							value={search}
 							onChangeText={setSearch}
@@ -489,7 +669,7 @@ export default function AdminUserScreen() {
 									style={styles.sortOption}
 									onPress={() => { setSortBy('name'); setShowSortMenu(false); }}
 								>
-									<Text style={[styles.sortOptionText, sortBy === 'name' && styles.sortOptionActive]}>Sort by Name</Text>
+									<Text style={[styles.sortOptionText, sortBy === 'name' && styles.sortOptionActive]}>{t('Sort by Name')}</Text>
 									{sortBy === 'name' ? <Ionicons name="checkmark" size={16} color="#e53935" /> : null}
 								</TouchableOpacity>
 								<View style={styles.sortDivider} />
@@ -497,7 +677,7 @@ export default function AdminUserScreen() {
 									style={styles.sortOption}
 									onPress={() => { setSortBy('created'); setShowSortMenu(false); }}
 								>
-									<Text style={[styles.sortOptionText, sortBy === 'created' && styles.sortOptionActive]}>Sort by Date</Text>
+									<Text style={[styles.sortOptionText, sortBy === 'created' && styles.sortOptionActive]}>{t('Sort by Date')}</Text>
 									{sortBy === 'created' ? <Ionicons name="checkmark" size={16} color="#e53935" /> : null}
 								</TouchableOpacity>
 							</View>
@@ -505,18 +685,35 @@ export default function AdminUserScreen() {
 
 						<TouchableOpacity style={styles.addBtn} onPress={openAddModal}>
 							<Ionicons name="person-add-outline" size={16} color="#fff" />
-							<Text style={styles.addText}>Add User</Text>
+							<Text style={styles.addText}>{t('Add User')}</Text>
 						</TouchableOpacity>
 					</View>
 				</View>
 
+				{unassignedCount > 0 ? (
+					<View style={styles.warnBanner}>
+						<Ionicons name="warning-outline" size={18} color="#b45309" />
+						<Text style={styles.warnBannerText}>
+							{unassignedCount === 1
+								? t('1 user has not been assigned to a room.')
+								: t('{count} users have not been assigned to a room.', { count: unassignedCount })}
+						</Text>
+						<TouchableOpacity
+							style={styles.warnBannerBtn}
+							onPress={() => setUnassignedOnly((v) => !v)}
+						>
+							<Text style={styles.warnBannerBtnText}>{unassignedOnly ? t('Show all') : t('Review')}</Text>
+						</TouchableOpacity>
+					</View>
+				) : null}
+
 				<View style={styles.tableCard}>
 					<View style={styles.tableHeader}>
-						<Text style={[styles.headerCell, styles.nameCell]}>User</Text>
-						<Text style={[styles.headerCell, styles.bilikCell]}>Bilik</Text>
-						<Text style={[styles.headerCell, styles.roleCell]}>Role</Text>
-						<Text style={[styles.headerCell, styles.createdCell]}>Joined</Text>
-						<Text numberOfLines={1} style={[styles.headerCell, styles.actionCell]}>Actions</Text>
+						<Text style={[styles.headerCell, styles.nameCell]}>{t('User')}</Text>
+						<Text style={[styles.headerCell, styles.roleCell]}>{t('Role')}</Text>
+						<Text numberOfLines={1} style={[styles.headerCell, styles.assignCell]}>{t('Bilik / Room')}</Text>
+						<Text style={[styles.headerCell, styles.createdCell]}>{t('Joined')}</Text>
+						<Text numberOfLines={1} style={[styles.headerCell, styles.actionCell]}>{t('Actions')}</Text>
 					</View>
 
 					{loading ? (
@@ -532,7 +729,7 @@ export default function AdminUserScreen() {
 							ListEmptyComponent={
 								<View style={styles.emptyWrap}>
 									<Ionicons name="people-outline" size={40} color="#d1d5db" />
-									<Text style={styles.empty}>No users found.</Text>
+									<Text style={styles.empty}>{t('No users found.')}</Text>
 								</View>
 							}
 						/>
@@ -636,17 +833,30 @@ const styles = StyleSheet.create({
 	tableHeader: { flexDirection: 'row', paddingVertical: 11, paddingHorizontal: 16, backgroundColor: '#f8f9fb', borderBottomWidth: 1, borderBottomColor: '#e5e7eb' },
 	headerCell: { color: '#9ca3af', fontWeight: '700', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6 },
 	nameCell: { flex: 2.2 },
-	bilikCell: { flex: 1.3 },
 	roleCell: { flex: 0.9, textAlign: 'center' },
 	createdCell: { flex: 1, textAlign: 'center' },
+	assignCell: { flex: 1.3 },
 	actionCell: { flex: 0.9, textAlign: 'center' },
 	row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 13, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: '#f3f4f6', backgroundColor: '#fff' },
 	rowEven: { backgroundColor: '#fafbfc' },
 	colLarge: { flex: 2.2 },
 	colSmall: { flex: 0.9, alignItems: 'center' },
 	colMedium: { flex: 1, alignItems: 'center' },
-	colBilik: { flex: 1.3, paddingRight: 8 },
+	colAssign: { flex: 1.3, paddingRight: 6 },
 	colAction: { flex: 0.9, alignItems: 'center' },
+	assignBilikText: { fontSize: 13, fontWeight: '600', color: '#111827' },
+	assignRoomText: { fontSize: 12, color: '#6b7280', marginTop: 1 },
+	unassignedText: { fontSize: 12, color: '#9ca3af' },
+	rowUnassigned: { backgroundColor: '#fef3c7', borderLeftWidth: 4, borderLeftColor: '#f59e0b', paddingLeft: 12 },
+	noRoomBadge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 20, backgroundColor: '#fef3c7' },
+	noRoomText: { fontSize: 12, fontWeight: '600', color: '#b45309' },
+	assignBtnUrgent: { backgroundColor: '#fef3c7' },
+	statCardWarn: { backgroundColor: 'rgba(251,191,36,0.35)', borderColor: 'rgba(254,243,199,0.6)' },
+	warnBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 12 },
+	warnBannerText: { flex: 1, color: '#92400e', fontSize: 13, fontWeight: '500' },
+	warnBannerBtn: { backgroundColor: '#f59e0b', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
+	warnBannerBtnText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+	assignBtn: { padding: 7, backgroundColor: '#e0f2fe', borderRadius: 8 },
 	userInfo: { flexDirection: 'row', alignItems: 'center', gap: 10 },
 	avatar: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
 	avatarText: { color: '#fff', fontSize: 13, fontWeight: '700' },
@@ -655,10 +865,7 @@ const styles = StyleSheet.create({
 	emailText: { color: '#9ca3af', fontSize: 12, marginTop: 1 },
 	createdText: { color: '#9ca3af', fontSize: 12, textAlign: 'center' },
 	actionButtons: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-	editBtn: { padding: 7, backgroundColor: '#eff6ff', borderRadius: 8 },
 	deleteBtn: { padding: 7, backgroundColor: '#fff1f2', borderRadius: 8 },
-	bilikText: { color: '#374151', fontSize: 12 },
-	bilikTextEmpty: { color: '#d97706', fontStyle: 'italic' },
 	badge: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 20, gap: 4 },
 	roleBadgeAdmin: { backgroundColor: '#fee2e2' },
 	roleBadgeUser: { backgroundColor: '#f3f4f6' },
@@ -675,6 +882,16 @@ const styles = StyleSheet.create({
 	modalCardWeb: { maxWidth: 440 },
 	modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 },
 	modalTitle: { fontSize: 18, fontWeight: '700', color: '#111827' },
+	modalTitleWrap: { flex: 1, marginRight: 12 },
+	modalSubtitle: { fontSize: 13, color: '#6b7280', marginTop: 2 },
+	selectBox: { minHeight: 44, borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f9fafb' },
+	selectBoxDisabled: { opacity: 0.6 },
+	selectText: { flex: 1, color: '#111827', fontSize: 14 },
+	selectPlaceholder: { color: '#9ca3af' },
+	selectOptions: { maxHeight: 180, borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, marginTop: 6, overflow: 'hidden' },
+	selectOption: { paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+	selectOptionText: { color: '#374151', fontSize: 14 },
+	selectOptionActive: { color: '#e53935', fontWeight: '600' },
 	fieldLabel: { fontSize: 13, fontWeight: '600', color: '#374151', marginBottom: 6, marginTop: 14 },
 	fieldInput: { borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 11, fontSize: 15, color: '#111827', backgroundColor: '#f9fafb' },
 	roleRow: { flexDirection: 'row', gap: 10 },
@@ -682,14 +899,6 @@ const styles = StyleSheet.create({
 	roleOptionActive: { borderColor: '#e53935', backgroundColor: '#fff1f2' },
 	roleOptionText: { fontSize: 14, fontWeight: '600', color: '#6b7280' },
 	roleOptionTextActive: { color: '#e53935' },
-	assignUserInfo: { padding: 12, borderRadius: 10, backgroundColor: '#f9fafb', borderWidth: 1, borderColor: '#e5e7eb' },
-	bilikSelect: { minHeight: 44, borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#f9fafb' },
-	bilikSelectText: { flex: 1, color: '#111827', fontSize: 14 },
-	bilikPlaceholder: { color: '#9ca3af' },
-	bilikOptions: { maxHeight: 180, borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, marginTop: 6, overflow: 'hidden' },
-	bilikOption: { paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
-	bilikOptionText: { color: '#374151', fontSize: 14 },
-	bilikOptionActive: { color: '#e53935', fontWeight: '600' },
 	formErrorWrap: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 },
 	formErrorText: { color: '#dc2626', fontSize: 13, flex: 1 },
 	submitBtn: { backgroundColor: '#e53935', borderRadius: 10, paddingVertical: 14, alignItems: 'center', justifyContent: 'center', marginTop: 20, minHeight: 50 },

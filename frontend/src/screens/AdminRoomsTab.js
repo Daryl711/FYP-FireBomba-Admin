@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context/AppContext";
+import { useI18n } from "../i18n";
 import { API_BASE_URL } from "../../constants/api";
 import { showAlert } from "../utils/alert";
 import { apiFetch } from "../config/api";
@@ -26,15 +27,29 @@ function formatDate(dateStr) {
   return new Date(dateStr).toISOString().slice(0, 10);
 }
 
+// Devices that can be installed in a room. `key` is the field on the room
+// (and in the API request); `column` is what the API returns.
+const DEVICES = [
+  { key: "hasCamera", column: "has_camera", label: "Camera", icon: "videocam-outline" },
+  { key: "hasSensor", column: "has_sensor", label: "Sensor", icon: "pulse-outline" },
+  { key: "hasWaterpump", column: "has_waterpump", label: "Water Pump", icon: "water-outline" },
+];
+
+const missingDevices = (room) => DEVICES.filter((d) => !room[d.key]);
+
 const EMPTY_FORM = {
   name: "",
   status: "0",
   cameraEnabled: false,
   bilikId: null,
+  hasCamera: false,
+  hasSensor: false,
+  hasWaterpump: false,
 };
 
 export default function AdminRoomsTab() {
   const { user } = useApp();
+  const { t } = useI18n();
   const { width } = useWindowDimensions();
   const isWide = Platform.OS === "web" && width >= 768;
 
@@ -46,6 +61,8 @@ export default function AdminRoomsTab() {
   const [sortBy, setSortBy] = useState("name");
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [alertOnly, setAlertOnly] = useState(false);
+  const [missingOnly, setMissingOnly] = useState(false);
+  const [residentsByRoom, setResidentsByRoom] = useState({});
 
   const [modalVisible, setModalVisible] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -58,18 +75,29 @@ export default function AdminRoomsTab() {
 
   const fetchRooms = useCallback(async () => {
     try {
-      const [roomsRes, bilikRes] = await Promise.all([
+      const [roomsRes, bilikRes, usersRes] = await Promise.all([
         apiFetch(`${API_BASE_URL}/api/rooms`, { headers: authHeader }),
         apiFetch(`${API_BASE_URL}/api/bilik`, { headers: authHeader }),
+        apiFetch(`${API_BASE_URL}/api/user`, { headers: authHeader }),
       ]);
-      const [roomsData, bilikData] = await Promise.all([
+      const [roomsData, bilikData, usersData] = await Promise.all([
         roomsRes.json(),
         bilikRes.json(),
+        usersRes.json(),
       ]);
       if (!roomsRes.ok)
-        throw new Error(roomsData.error || "Failed to fetch rooms");
+        throw new Error(t(roomsData.error || "Failed to fetch rooms"));
       if (!bilikRes.ok)
-        throw new Error(bilikData.error || "Failed to fetch bilik");
+        throw new Error(t(bilikData.error || "Failed to fetch bilik"));
+      if (!usersRes.ok)
+        throw new Error(t(usersData.error || "Failed to fetch users"));
+      const byRoom = {};
+      for (const u of usersData.users) {
+        if (u.room_id == null) continue;
+        if (!byRoom[u.room_id]) byRoom[u.room_id] = [];
+        byRoom[u.room_id].push(u.full_name);
+      }
+      setResidentsByRoom(byRoom);
       setBilikOptions(
         bilikData.bilik.map((item) => ({
           id: item.bilik_id,
@@ -83,13 +111,14 @@ export default function AdminRoomsTab() {
         bilikId: r.bilik_id,
         isAlert: r.status === "1" || r.status === 1,
         cameraEnabled: r.camera_enabled === 1 || r.camera_enabled === true,
+        ...Object.fromEntries(DEVICES.map((d) => [d.key, r[d.column] === true])),
         lastUpdated: formatDate(r.last_updated),
       }));
       setRooms(mapped);
     } catch (err) {
-      showAlert("Error", err.message);
+      showAlert(t("Error"), err.message);
     }
-  }, [user?.token]);
+  }, [user?.token, t]);
 
   useEffect(() => {
     fetchRooms().finally(() => setLoading(false));
@@ -103,7 +132,7 @@ export default function AdminRoomsTab() {
 
   const totalRooms = rooms.length;
   const alertCount = rooms.filter((r) => r.isAlert).length;
-  const cameraCount = rooms.filter((r) => r.cameraEnabled).length;
+  const missingCount = rooms.filter((r) => missingDevices(r).length > 0).length;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -111,12 +140,14 @@ export default function AdminRoomsTab() {
       const associatedBilik = bilikOptions.find(
         (item) => item.id === r.bilikId,
       );
+      const residents = (residentsByRoom[r.id] || []).join(" ");
       const matchSearch =
-        `${r.name} ${associatedBilik?.number || ""} ${associatedBilik?.household || ""}`
+        `${r.name} ${associatedBilik?.number || ""} ${associatedBilik?.household || ""} ${residents}`
           .toLowerCase()
           .includes(q);
       const matchAlert = alertOnly ? r.isAlert : true;
-      return matchSearch && matchAlert;
+      const matchMissing = missingOnly ? missingDevices(r).length > 0 : true;
+      return matchSearch && matchAlert && matchMissing;
     });
     return [...res].sort((a, b) => {
       if (sortBy === "updated")
@@ -125,9 +156,9 @@ export default function AdminRoomsTab() {
         );
       return a.name.localeCompare(b.name);
     });
-  }, [rooms, bilikOptions, search, sortBy, alertOnly]);
+  }, [rooms, bilikOptions, residentsByRoom, search, sortBy, alertOnly, missingOnly]);
 
-  const sortLabel = sortBy === "updated" ? "Sort by Date" : "Sort by Name";
+  const sortLabel = sortBy === "updated" ? t("Sort by Date") : t("Sort by Name");
 
   const openAddModal = () => {
     setEditingId(null);
@@ -144,6 +175,9 @@ export default function AdminRoomsTab() {
       status: room.isAlert ? "1" : "0",
       cameraEnabled: room.cameraEnabled,
       bilikId: room.bilikId ?? null,
+      hasCamera: room.hasCamera,
+      hasSensor: room.hasSensor,
+      hasWaterpump: room.hasWaterpump,
     });
     setBilikMenuOpen(false);
     setFormError("");
@@ -153,7 +187,7 @@ export default function AdminRoomsTab() {
   const handleSave = async () => {
     setFormError("");
     if (!form.name.trim()) {
-      setFormError("Room name is required.");
+      setFormError(t("Room name is required."));
       return;
     }
     setSubmitting(true);
@@ -170,17 +204,20 @@ export default function AdminRoomsTab() {
           status: form.status,
           cameraEnabled: form.cameraEnabled,
           bilik_id: form.bilikId,
+          hasCamera: form.hasCamera,
+          hasSensor: form.hasSensor,
+          hasWaterpump: form.hasWaterpump,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setFormError(data.error || "Failed to save room");
+        setFormError(t(data.error || "Failed to save room"));
         return;
       }
       setModalVisible(false);
       await fetchRooms();
     } catch {
-      setFormError("Unable to connect to server.");
+      setFormError(t("Unable to connect to server."));
     } finally {
       setSubmitting(false);
     }
@@ -189,12 +226,12 @@ export default function AdminRoomsTab() {
   const handleDelete = useCallback(
     (roomId, roomName) => {
       showAlert(
-        "Delete Room",
-        `Delete ${roomName}? This action cannot be undone.`,
+        t("Delete Room"),
+        t("Delete {name}? This action cannot be undone.", { name: roomName }),
         [
-          { text: "Cancel", style: "cancel" },
+          { text: t("Cancel"), style: "cancel" },
           {
-            text: "Delete",
+            text: t("Delete"),
             style: "destructive",
             onPress: async () => {
               try {
@@ -203,19 +240,19 @@ export default function AdminRoomsTab() {
                   headers: authHeader,
                 });
                 if (!res.ok) {
-                  showAlert("Error", "Failed to delete room");
+                  showAlert(t("Error"), t("Failed to delete room"));
                   return;
                 }
                 setRooms((cur) => cur.filter((r) => r.id !== roomId));
               } catch {
-                showAlert("Error", "Unable to connect to server.");
+                showAlert(t("Error"), t("Unable to connect to server."));
               }
             },
           },
         ],
       );
     },
-    [user?.token],
+    [user?.token, t],
   );
 
   const renderItem = ({ item, index }) => {
@@ -223,6 +260,7 @@ export default function AdminRoomsTab() {
     const associatedBilik = bilikOptions.find(
       (option) => option.id === item.bilikId,
     );
+    const residents = residentsByRoom[item.id] || [];
     return (
       <View style={[styles.row, isEven && styles.rowEven]}>
         <View style={styles.colLarge}>
@@ -234,9 +272,25 @@ export default function AdminRoomsTab() {
               <Text style={styles.roomName}>{item.name}</Text>
               <Text style={styles.roomBilik} numberOfLines={1}>
                 {associatedBilik
-                  ? `Bilik: ${associatedBilik.number}${associatedBilik.household ? ` · ${associatedBilik.household}` : ""}`
-                  : "No Bilik assigned"}
+                  ? `${t("Bilik: {number}", { number: associatedBilik.number })}${associatedBilik.household ? ` · ${associatedBilik.household}` : ""}`
+                  : t("No Bilik assigned")}
               </Text>
+              <View style={styles.residentRow}>
+                <Ionicons
+                  name="people-outline"
+                  size={11}
+                  color={residents.length ? "#6b7280" : "#b45309"}
+                />
+                <Text
+                  style={[
+                    styles.residentText,
+                    !residents.length && styles.residentTextNone,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {residents.length ? residents.join(", ") : t("No residents")}
+                </Text>
+              </View>
             </View>
           </View>
         </View>
@@ -260,36 +314,39 @@ export default function AdminRoomsTab() {
                 item.isAlert ? styles.badgeTextAlert : styles.badgeTextSafe,
               ]}
             >
-              {item.isAlert ? "Alert" : "Safe"}
+              {item.isAlert ? t("Alert") : t("Safe")}
             </Text>
           </View>
         </View>
 
-        <View style={styles.colSmall}>
-          <View
-            style={[
-              styles.badge,
-              item.cameraEnabled ? styles.badgeCamera : styles.badgeNoCamera,
-            ]}
-          >
-            <Ionicons
-              name={
-                item.cameraEnabled ? "videocam-outline" : "videocam-off-outline"
-              }
-              size={12}
-              color={item.cameraEnabled ? "#0369a1" : "#9ca3af"}
-            />
-            <Text
-              style={[
-                styles.badgeText,
-                item.cameraEnabled
-                  ? styles.badgeTextCamera
-                  : styles.badgeTextNoCamera,
-              ]}
-            >
-              {item.cameraEnabled ? "Yes" : "No"}
-            </Text>
-          </View>
+        <View style={styles.colDevices}>
+          {DEVICES.map((d) => {
+            const installed = item[d.key];
+            return (
+              <View
+                key={d.key}
+                style={[
+                  styles.deviceChip,
+                  installed ? styles.deviceChipOn : styles.deviceChipOff,
+                ]}
+                accessibilityLabel={t(installed ? "{device} installed" : "{device} not installed", { device: t(d.label) })}
+              >
+                <Ionicons
+                  name={installed ? "checkmark-circle" : "close-circle-outline"}
+                  size={12}
+                  color={installed ? "#0369a1" : "#9ca3af"}
+                />
+                <Text
+                  style={[
+                    styles.deviceChipText,
+                    installed ? styles.deviceChipTextOn : styles.deviceChipTextOff,
+                  ]}
+                >
+                  {t(d.label)}
+                </Text>
+              </View>
+            );
+          })}
         </View>
 
         <View style={styles.colMedium}>
@@ -330,7 +387,7 @@ export default function AdminRoomsTab() {
           <View style={[styles.modalCard, isWide && styles.modalCardWeb]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
-                {editingId ? "Edit Room" : "Add New Room"}
+                {editingId ? t("Edit Room") : t("Add New Room")}
               </Text>
               <TouchableOpacity onPress={() => setModalVisible(false)}>
                 <Ionicons name="close" size={22} color="#374151" />
@@ -338,21 +395,21 @@ export default function AdminRoomsTab() {
             </View>
 
             <ScrollView keyboardShouldPersistTaps="handled">
-              <Text style={styles.fieldLabel}>Room Name</Text>
+              <Text style={styles.fieldLabel}>{t("Room Name")}</Text>
               <TextInput
                 style={styles.fieldInput}
-                placeholder="e.g. Room 1"
+                placeholder={t("e.g. Room 1")}
                 placeholderTextColor="#9ca3af"
                 value={form.name}
                 onChangeText={(v) => setForm((f) => ({ ...f, name: v }))}
               />
 
-              <Text style={styles.fieldLabel}>Associated Bilik</Text>
+              <Text style={styles.fieldLabel}>{t("Associated Bilik")}</Text>
               <TouchableOpacity
                 style={styles.bilikSelect}
                 onPress={() => setBilikMenuOpen((open) => !open)}
                 accessibilityRole="button"
-                accessibilityLabel="Select associated bilik"
+                accessibilityLabel={t("Select associated bilik")}
               >
                 <Text
                   style={[
@@ -361,7 +418,7 @@ export default function AdminRoomsTab() {
                   ]}
                 >
                   {bilikOptions.find((item) => item.id === form.bilikId)
-                    ?.number || "No Bilik assigned"}
+                    ?.number || t("No Bilik assigned")}
                 </Text>
                 <Ionicons
                   name={bilikMenuOpen ? "chevron-up" : "chevron-down"}
@@ -383,7 +440,7 @@ export default function AdminRoomsTab() {
                       }}
                     >
                       <Text style={styles.bilikOptionText}>
-                        No Bilik assigned
+                        {t("No Bilik assigned")}
                       </Text>
                     </TouchableOpacity>
                     {bilikOptions.map((item) => (
@@ -408,6 +465,44 @@ export default function AdminRoomsTab() {
                 </View>
               ) : null}
 
+              <Text style={styles.fieldLabel}>{t("Installed Devices")}</Text>
+              <View style={styles.deviceToggles}>
+                {DEVICES.map((d) => {
+                  const on = form[d.key];
+                  return (
+                    <TouchableOpacity
+                      key={d.key}
+                      style={[styles.deviceToggle, on && styles.deviceToggleOn]}
+                      onPress={() =>
+                        setForm((current) => ({ ...current, [d.key]: !current[d.key] }))
+                      }
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: on }}
+                      accessibilityLabel={t("{device} installed", { device: t(d.label) })}
+                    >
+                      <Ionicons
+                        name={d.icon}
+                        size={18}
+                        color={on ? "#0369a1" : "#6b7280"}
+                      />
+                      <Text
+                        style={[
+                          styles.deviceToggleText,
+                          on && styles.deviceToggleTextOn,
+                        ]}
+                      >
+                        {t(d.label)}
+                      </Text>
+                      <Ionicons
+                        name={on ? "checkbox" : "square-outline"}
+                        size={20}
+                        color={on ? "#0369a1" : "#9ca3af"}
+                      />
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
               {formError ? (
                 <View style={styles.formErrorWrap}>
                   <Ionicons
@@ -431,7 +526,7 @@ export default function AdminRoomsTab() {
                   <ActivityIndicator color="#fff" size="small" />
                 ) : (
                   <Text style={styles.submitBtnText}>
-                    {editingId ? "Save Changes" : "Create Room"}
+                    {editingId ? t("Save Changes") : t("Create Room")}
                   </Text>
                 )}
               </TouchableOpacity>
@@ -441,8 +536,8 @@ export default function AdminRoomsTab() {
       </Modal>
 
       <View style={[styles.headerTop, isWide && styles.headerTopWeb]}>
-        <Text style={styles.headerTitle}>Manage Rooms</Text>
-        <Text style={styles.headerSubtitle}>Monitor and manage rooms</Text>
+        <Text style={styles.headerTitle}>{t("Manage Rooms")}</Text>
+        <Text style={styles.headerSubtitle}>{t("Monitor and manage rooms")}</Text>
         <View style={styles.statsRow}>
           <View style={styles.statCard}>
             <View style={styles.statIconWrap}>
@@ -453,7 +548,7 @@ export default function AdminRoomsTab() {
               />
             </View>
             <Text style={styles.statNumber}>{totalRooms}</Text>
-            <Text style={styles.statLabel}>Total Rooms</Text>
+            <Text style={styles.statLabel}>{t("Total Rooms")}</Text>
           </View>
           <View style={styles.statCard}>
             <View style={styles.statIconWrap}>
@@ -464,18 +559,18 @@ export default function AdminRoomsTab() {
               />
             </View>
             <Text style={styles.statNumber}>{alertCount}</Text>
-            <Text style={styles.statLabel}>Alert</Text>
+            <Text style={styles.statLabel}>{t("Alert")}</Text>
           </View>
           <View style={styles.statCard}>
             <View style={styles.statIconWrap}>
               <Ionicons
-                name="videocam-outline"
+                name="hardware-chip-outline"
                 size={20}
                 color="rgba(255,255,255,0.9)"
               />
             </View>
-            <Text style={styles.statNumber}>{cameraCount}</Text>
-            <Text style={styles.statLabel}>Camera On</Text>
+            <Text style={styles.statNumber}>{missingCount}</Text>
+            <Text style={styles.statLabel}>{t("Missing Devices")}</Text>
           </View>
         </View>
       </View>
@@ -485,7 +580,7 @@ export default function AdminRoomsTab() {
           <View style={styles.searchBox}>
             <Ionicons name="search" size={16} color="#9ca3af" />
             <TextInput
-              placeholder="Search by room name..."
+              placeholder={t("Search by room, bilik or resident...")}
               placeholderTextColor="#9ca3af"
               value={search}
               onChangeText={setSearch}
@@ -525,15 +620,30 @@ export default function AdminRoomsTab() {
                     alertOnly && styles.filterTextActive,
                   ]}
                 >
-                  Alert Only
+                  {t("Alert Only")}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.filterBtn, missingOnly && styles.filterBtnActive]}
+                onPress={() => setMissingOnly((v) => !v)}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.filterText,
+                    missingOnly && styles.filterTextActive,
+                  ]}
+                >
+                  {t("Missing Devices")}
                 </Text>
               </TouchableOpacity>
 
               {showSortMenu && (
                 <View style={styles.sortMenu}>
                   {[
-                    ["name", "Sort by Name"],
-                    ["updated", "Sort by Date"],
+                    ["name", t("Sort by Name")],
+                    ["updated", t("Sort by Date")],
                   ].map(([val, label]) => (
                     <TouchableOpacity
                       key={val}
@@ -562,20 +672,20 @@ export default function AdminRoomsTab() {
 
             <TouchableOpacity style={styles.addBtn} onPress={openAddModal}>
               <Ionicons name="add-outline" size={16} color="#fff" />
-              <Text style={styles.addText}>Add Room</Text>
+              <Text style={styles.addText}>{t("Add Room")}</Text>
             </TouchableOpacity>
           </View>
         </View>
 
         <View style={styles.tableCard}>
           <View style={styles.tableHeader}>
-            <Text style={[styles.headerCell, styles.nameCell]}>Room</Text>
-            <Text style={[styles.headerCell, styles.statusCell]}>Status</Text>
-            <Text style={[styles.headerCell, styles.cameraCell]}>Camera</Text>
+            <Text style={[styles.headerCell, styles.nameCell]}>{t("Room")}</Text>
+            <Text style={[styles.headerCell, styles.statusCell]}>{t("Status")}</Text>
+            <Text style={[styles.headerCell, styles.devicesCell]}>{t("Devices")}</Text>
             <Text style={[styles.headerCell, styles.dateCell]}>
-              Last Updated
+              {t("Last Updated")}
             </Text>
-            <Text style={[styles.headerCell, styles.actionCell]}>Actions</Text>
+            <Text style={[styles.headerCell, styles.actionCell]}>{t("Actions")}</Text>
           </View>
 
           {loading ? (
@@ -595,7 +705,7 @@ export default function AdminRoomsTab() {
               ListEmptyComponent={
                 <View style={styles.emptyWrap}>
                   <Ionicons name="home-outline" size={40} color="#d1d5db" />
-                  <Text style={styles.empty}>No rooms found.</Text>
+                  <Text style={styles.empty}>{t("No rooms found.")}</Text>
                 </View>
               }
             />
@@ -788,7 +898,7 @@ const styles = StyleSheet.create({
   },
   nameCell: { flex: 1.7 },
   statusCell: { flex: 0.9, textAlign: "center" },
-  cameraCell: { flex: 0.9, textAlign: "center" },
+  devicesCell: { flex: 1.6, textAlign: "center" },
   dateCell: { flex: 1.1, textAlign: "center" },
   actionCell: { flex: 0.8, textAlign: "center" },
   row: {
@@ -804,6 +914,49 @@ const styles = StyleSheet.create({
   colLarge: { flex: 1.7 },
   colSmall: { flex: 0.9, alignItems: "center" },
   colMedium: { flex: 1.1, alignItems: "center" },
+  colDevices: {
+    flex: 1.6,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 4,
+  },
+  deviceChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+  deviceChipOn: { backgroundColor: "#e0f2fe" },
+  deviceChipOff: { backgroundColor: "#f3f4f6" },
+  deviceChipText: { fontSize: 11, fontWeight: "600" },
+  deviceChipTextOn: { color: "#0369a1" },
+  deviceChipTextOff: { color: "#9ca3af" },
+  residentRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 2,
+  },
+  residentText: { color: "#6b7280", fontSize: 11, flex: 1 },
+  residentTextNone: { color: "#b45309" },
+  deviceToggles: { gap: 8 },
+  deviceToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderWidth: 1,
+    borderColor: "#e5e7eb",
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    backgroundColor: "#f9fafb",
+  },
+  deviceToggleOn: { borderColor: "#7dd3fc", backgroundColor: "#f0f9ff" },
+  deviceToggleText: { flex: 1, color: "#374151", fontSize: 14 },
+  deviceToggleTextOn: { color: "#0369a1", fontWeight: "600" },
   colAction: { flex: 0.8, alignItems: "center" },
   roomInfo: { flexDirection: "row", alignItems: "center", gap: 10 },
   roomDetails: { flex: 1 },
@@ -827,16 +980,12 @@ const styles = StyleSheet.create({
   },
   badgeSafe: { backgroundColor: "#dcfce7" },
   badgeAlert: { backgroundColor: "#fee2e2" },
-  badgeCamera: { backgroundColor: "#e0f2fe" },
-  badgeNoCamera: { backgroundColor: "#f3f4f6" },
   dot: { width: 6, height: 6, borderRadius: 3 },
   dotSafe: { backgroundColor: "#16a34a" },
   dotAlert: { backgroundColor: "#e53935" },
   badgeText: { fontSize: 12, fontWeight: "600", textTransform: "capitalize" },
   badgeTextSafe: { color: "#15803d" },
   badgeTextAlert: { color: "#b91c1c" },
-  badgeTextCamera: { color: "#0369a1" },
-  badgeTextNoCamera: { color: "#6b7280" },
   dateText: { color: "#9ca3af", fontSize: 12, textAlign: "center" },
   actionButtons: { flexDirection: "row", alignItems: "center", gap: 6 },
   editBtn: { padding: 7, backgroundColor: "#eff6ff", borderRadius: 8 },

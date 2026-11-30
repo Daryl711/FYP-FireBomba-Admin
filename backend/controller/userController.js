@@ -1,15 +1,46 @@
 const AdminUser = require("../models/adminUser");
-const AuditLog = require("../models/auditLog");
 const supabase = require('../config/supabase');
+const AuditLog = require("../models/auditLog");
 
-const VALID_ROLES = ["user", "admin"];
+const placementDetails = (assignment) =>
+  `Bilik: ${assignment.bilikNumber}; Room: ${assignment.roomName}`;
 
-// Postgres foreign key violation, raised when bilik_id does not exist
-const FK_VIOLATION = "23503";
+const parseId = (value) => {
+  if (value === undefined || value === null || value === "") return null;
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : NaN;
+};
 
-const parseBilikId = (value) => {
-  const bilikId = Number(value);
-  return Number.isInteger(bilikId) && bilikId > 0 ? bilikId : null;
+// Validates a bilik/room pair: a user must be placed in a specific room, and
+// that room must belong to the chosen bilik. Returns { error } or { bilikId, roomId }.
+const resolveAssignment = async (rawBilikId, rawRoomId) => {
+  const bilikId = parseId(rawBilikId);
+  const roomId = parseId(rawRoomId);
+
+  if (Number.isNaN(bilikId)) return { error: "Bilik must be a valid bilik ID" };
+  if (Number.isNaN(roomId)) return { error: "Room must be a valid room ID" };
+  if (bilikId === null) return { error: "Bilik is required" };
+  if (roomId === null) return { error: "Room is required" };
+
+  const [bilikResult, roomResult] = await Promise.all([
+    supabase.from("bilik").select("bilik_id, bilik_number").eq("bilik_id", bilikId).maybeSingle(),
+    supabase.from("rooms").select("room_id, bilik_id, name").eq("room_id", roomId).maybeSingle(),
+  ]);
+  if (bilikResult.error) throw bilikResult.error;
+  if (roomResult.error) throw roomResult.error;
+
+  if (!bilikResult.data) return { error: "Bilik not found" };
+  if (!roomResult.data) return { error: "Room not found" };
+  if (roomResult.data.bilik_id !== bilikId) {
+    return { error: "Room does not belong to the selected bilik" };
+  }
+
+  return {
+    bilikId,
+    roomId,
+    bilikNumber: bilikResult.data.bilik_number,
+    roomName: roomResult.data.name,
+  };
 };
 
 exports.getUsers = async (req, res) => {
@@ -28,36 +59,64 @@ exports.deleteUser = async (req, res) => {
     if (id === req.user.id) {
       return res.status(400).json({ error: "You cannot delete your own account" });
     }
-    const affected = await AdminUser.deleteUser(id);
-    if (!affected) return res.status(404).json({ error: "User not found" });
-    await AuditLog.logAction(req.user, "DELETE", "user", id);
+
+    // Admin accounts are managed by the support team, not from this page.
+    const { data: roleRow, error: roleError } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", id)
+      .maybeSingle();
+    if (roleError) throw roleError;
+    if (roleRow?.role === "admin") {
+      return res.status(403).json({ error: "Admin accounts cannot be deleted here" });
+    }
+
+    const user = await AdminUser.deleteUser(id);
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    await AuditLog.record(req, {
+      action: "DELETE",
+      targetType: "USER",
+      targetId: user.user_id,
+      targetName: user.full_name || user.email,
+      details: `${user.email}; login removed`,
+    });
+
     res.json({ message: "User deleted" });
   } catch (error) {
-    res.status(500).json({ error: "Server error" });
+    res.status(500).json({ error: "Failed to delete user" });
     console.error(error);
   }
 };
 
-exports.assignBilik = async (req, res) => {
+exports.assignUser = async (req, res) => {
   try {
     const { id } = req.params;
-    const bilikId = parseBilikId(req.body.bilik_id);
-
-    if (!bilikId) {
-      return res.status(400).json({ error: "A valid bilik is required" });
+    const assignment = await resolveAssignment(
+      req.body.bilik_id,
+      req.body.room_id,
+    );
+    if (assignment.error) {
+      return res.status(400).json({ error: assignment.error });
     }
 
-    const updated = await AdminUser.updateUserBilik(id, bilikId);
-    if (!updated) return res.status(404).json({ error: "User not found" });
+    const user = await AdminUser.assignUser(
+      id,
+      assignment.bilikId,
+      assignment.roomId,
+    );
+    if (!user) return res.status(404).json({ error: "User not found" });
 
-    await AuditLog.logAction(req.user, "UPDATE", "user", id, {
-      bilik_id: bilikId,
+    await AuditLog.record(req, {
+      action: "ASSIGN",
+      targetType: "USER",
+      targetId: user.user_id,
+      targetName: user.full_name || user.email,
+      details: placementDetails(assignment),
     });
-    res.json({ message: "Bilik assigned", user: updated });
+
+    res.json({ message: "User assignment updated", user });
   } catch (error) {
-    if (error.code === FK_VIOLATION) {
-      return res.status(400).json({ error: "Selected bilik does not exist" });
-    }
     res.status(500).json({ error: "Server error" });
     console.error(error);
   }
@@ -66,8 +125,6 @@ exports.assignBilik = async (req, res) => {
 exports.createUser = async (req, res) => {
   try {
     const { email, password, full_name } = req.body;
-    const role = String(req.body.role || "user").toLowerCase();
-    const bilikId = parseBilikId(req.body.bilik_id);
 
     if (!email || !password || !full_name) {
       return res.status(400).json({
@@ -75,12 +132,14 @@ exports.createUser = async (req, res) => {
       });
     }
 
-    if (!VALID_ROLES.includes(role)) {
-      return res.status(400).json({ error: "Role must be user or admin" });
-    }
-
-    if (!bilikId) {
-      return res.status(400).json({ error: "A bilik must be assigned" });
+    // Validate before creating the auth account so a bad bilik/room
+    // doesn't leave an orphaned auth user behind.
+    const assignment = await resolveAssignment(
+      req.body.bilik_id,
+      req.body.room_id,
+    );
+    if (assignment.error) {
+      return res.status(400).json({ error: assignment.error });
     }
 
     const { data: authData, error: authError } =
@@ -107,8 +166,8 @@ exports.createUser = async (req, res) => {
         user_id: userId,
         email,
         full_name,
-        role,
-        bilik_id: bilikId,
+        bilik_id: assignment.bilikId,
+        room_id: assignment.roomId,
       })
       .select()
       .single();
@@ -121,19 +180,15 @@ exports.createUser = async (req, res) => {
       // We should clean it up if profile creation fails.
       await supabase.auth.admin.deleteUser(userId);
 
-      if (profileError.code === FK_VIOLATION) {
-        return res.status(400).json({ error: "Selected bilik does not exist" });
-      }
-
       return res.status(500).json({
         error: "Failed to create user profile",
       });
     }
 
-    // 3. Give the new account its role
+    // 3. Give the new account normal-user role
     const { error: roleError } = await supabase.from("user_roles").insert({
       user_id: userId,
-      role,
+      role: "user",
     });
 
     if (roleError) {
@@ -149,11 +204,12 @@ exports.createUser = async (req, res) => {
       });
     }
 
-    await AuditLog.logAction(req.user, "CREATE", "user", userId, {
-      email,
-      full_name,
-      role,
-      bilik_id: bilikId,
+    await AuditLog.record(req, {
+      action: "CREATE",
+      targetType: "USER",
+      targetId: userId,
+      targetName: full_name,
+      details: `${email}; ${placementDetails(assignment)}`,
     });
 
     return res.status(201).json({
@@ -162,8 +218,9 @@ exports.createUser = async (req, res) => {
         id: userId,
         email,
         full_name,
-        role,
-        bilik_id: bilikId,
+        role: "user",
+        bilik_id: assignment.bilikId,
+        room_id: assignment.roomId,
       },
     });
   } catch (err) {

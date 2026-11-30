@@ -14,9 +14,15 @@ exports.getAlerts = async (req, res) => {
 exports.acknowledgeAlert = async (req, res) => {
     try {
         const { id } = req.params;
-        const affected = await AlertModel.acknowledgeAlert(id);
-        if (!affected) return res.status(404).json({ error: "Alert not found" });
-        await AuditLog.logAction(req.user, "UPDATE", "alert", id, { acknowledged: true });
+        const alert = await AlertModel.acknowledgeAlert(id);
+        if (!alert) return res.status(404).json({ error: "Alert not found" });
+        await AuditLog.record(req, {
+            action: "ACKNOWLEDGE",
+            targetType: "ALERT",
+            targetId: alert.alert_id,
+            targetName: alert.warning_title,
+            details: alert.is_read ? "Marked as read" : "Marked as unread",
+        });
         res.json({ message: "Alert updated" });
     } catch (error) {
         res.status(500).json({ error: "Server error" });
@@ -27,9 +33,14 @@ exports.acknowledgeAlert = async (req, res) => {
 exports.deleteAlert = async (req, res) => {
     try {
         const { id } = req.params;
-        const affected = await AlertModel.deleteAlert(id);
-        if (!affected) return res.status(404).json({ error: "Alert not found" });
-        await AuditLog.logAction(req.user, "DELETE", "alert", id);
+        const alert = await AlertModel.deleteAlert(id);
+        if (!alert) return res.status(404).json({ error: "Alert not found" });
+        await AuditLog.record(req, {
+            action: "DELETE",
+            targetType: "ALERT",
+            targetId: alert.alert_id,
+            targetName: alert.warning_title,
+        });
         res.json({ message: "Alert deleted" });
     } catch (error) {
         res.status(500).json({ error: "Server error" });

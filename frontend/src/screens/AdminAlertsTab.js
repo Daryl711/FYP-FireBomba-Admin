@@ -15,20 +15,25 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
+import { useI18n } from '../i18n';
 import { API_BASE_URL } from '../../constants/api';
 import { showAlert } from "../utils/alert";
 import { apiFetch } from "../config/api";
 
 function formatDateTime(dateStr) {
 	if (!dateStr) return '';
+	// Date and time both in the admin's local timezone (toISOString is UTC,
+	// which put late-night alerts on the previous day).
 	const d = new Date(dateStr);
-	const date = d.toISOString().slice(0, 10);
-	const time = d.toTimeString().slice(0, 5);
+	const pad = (n) => String(n).padStart(2, '0');
+	const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+	const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 	return `${date}\n${time}`;
 }
 
 export default function AdminAlertsTab() {
 	const { user } = useApp();
+	const { t } = useI18n();
 	const { width } = useWindowDimensions();
 	const isWide = Platform.OS === 'web' && width >= 768;
 
@@ -48,19 +53,21 @@ export default function AdminAlertsTab() {
 				headers: authHeader,
 			});
 			const data = await res.json();
-			if (!res.ok) throw new Error(data.error || 'Failed to fetch alerts');
+			if (!res.ok) throw new Error(t(data.error || 'Failed to fetch alerts'));
 			const mapped = data.alerts.map((a) => ({
 				id: a.alert_id,
 				roomId: a.room_id,
+				roomName: a.room_name,
+				bilikNumber: a.bilik_number,
 				time: a.timestamp,
 				title: a.warning_title,
 				isRead: !!a.is_read,
 			}));
 			setAlerts(mapped);
 		} catch (err) {
-			showAlert('Error', err.message);
+			showAlert(t('Error'), err.message);
 		}
-	}, [user?.token]);
+	}, [user?.token, t]);
 
 	useEffect(() => {
 		fetchAlerts().finally(() => setLoading(false));
@@ -79,7 +86,7 @@ export default function AdminAlertsTab() {
 	const filtered = useMemo(() => {
 		const q = search.trim().toLowerCase();
 		const res = alerts.filter((a) => {
-			const matchSearch = (a.title ?? '').toLowerCase().includes(q) || String(a.roomId).includes(q);
+			const matchSearch = `${a.title ?? ''} ${a.roomId} ${a.roomName ?? ''} ${a.bilikNumber ?? ''}`.toLowerCase().includes(q);
 			const matchUnread = unreadOnly ? !a.isRead : true;
 			return matchSearch && matchUnread;
 		});
@@ -90,7 +97,7 @@ export default function AdminAlertsTab() {
 		});
 	}, [alerts, search, sortBy, unreadOnly]);
 
-	const sortLabel = sortBy === 'oldest' ? 'Oldest First' : 'Newest First';
+	const sortLabel = sortBy === 'oldest' ? t('Oldest First') : t('Newest First');
 
 	// const handleAcknowledge = useCallback(async (alertId) => {
 	// 	try {
@@ -143,6 +150,12 @@ export default function AdminAlertsTab() {
 					<View style={styles.roomIdBadge}>
 						<Text style={styles.roomIdText}>#{item.roomId}</Text>
 					</View>
+					{item.roomName ? (
+						<Text style={styles.roomNameText} numberOfLines={1}>{item.roomName}</Text>
+					) : null}
+					{item.bilikNumber ? (
+						<Text style={styles.bilikText} numberOfLines={1}>{item.bilikNumber}</Text>
+					) : null}
 				</View>
 
 				<View style={styles.colTime}>
@@ -180,29 +193,29 @@ export default function AdminAlertsTab() {
 			<StatusBar barStyle="light-content" />
 
 			<View style={[styles.headerTop, isWide && styles.headerTopWeb]}>
-				<Text style={styles.headerTitle}>Alert Notifications</Text>
-				<Text style={styles.headerSubtitle}>Monitor and acknowledge system alerts</Text>
+				<Text style={styles.headerTitle}>{t('Alert Notifications')}</Text>
+				<Text style={styles.headerSubtitle}>{t('Monitor and acknowledge system alerts')}</Text>
 				<View style={styles.statsRow}>
 					<View style={styles.statCard}>
 						<View style={styles.statIconWrap}>
 							<Ionicons name="notifications-outline" size={20} color="rgba(255,255,255,0.9)" />
 						</View>
 						<Text style={styles.statNumber}>{totalAlerts}</Text>
-						<Text style={styles.statLabel}>Total</Text>
+						<Text style={styles.statLabel}>{t('Total')}</Text>
 					</View>
 					<View style={styles.statCard}>
 						<View style={styles.statIconWrap}>
 							<Ionicons name="alert-circle-outline" size={20} color="rgba(255,255,255,0.9)" />
 						</View>
 						<Text style={styles.statNumber}>{unreadCount}</Text>
-						<Text style={styles.statLabel}>Unread</Text>
+						<Text style={styles.statLabel}>{t('Unread')}</Text>
 					</View>
 					<View style={styles.statCard}>
 						<View style={styles.statIconWrap}>
 							<Ionicons name="checkmark-circle-outline" size={20} color="rgba(255,255,255,0.9)" />
 						</View>
 						<Text style={styles.statNumber}>{readCount}</Text>
-						<Text style={styles.statLabel}>Acknowledged</Text>
+						<Text style={styles.statLabel}>{t('Acknowledged')}</Text>
 					</View>
 				</View>
 			</View>
@@ -212,7 +225,7 @@ export default function AdminAlertsTab() {
 					<View style={styles.searchBox}>
 						<Ionicons name="search" size={16} color="#9ca3af" />
 						<TextInput
-							placeholder="Search by warning title or room ID..."
+							placeholder={t('Search by warning, room or bilik...')}
 							placeholderTextColor="#9ca3af"
 							value={search}
 							onChangeText={setSearch}
@@ -240,12 +253,12 @@ export default function AdminAlertsTab() {
 								style={[styles.filterBtn, unreadOnly && styles.filterBtnActive]}
 								onPress={() => setUnreadOnly((v) => !v)}
 							>
-								<Text style={[styles.filterText, unreadOnly && styles.filterTextActive]}>Unread Only</Text>
+								<Text style={[styles.filterText, unreadOnly && styles.filterTextActive]}>{t('Unread Only')}</Text>
 							</TouchableOpacity>
 
 							{showSortMenu && (
 								<View style={styles.sortMenu}>
-									{[['newest', 'Newest First'], ['oldest', 'Oldest First']].map(([val, label]) => (
+									{[['newest', t('Newest First')], ['oldest', t('Oldest First')]].map(([val, label]) => (
 										<TouchableOpacity
 											key={val}
 											style={styles.sortOption}
@@ -263,9 +276,9 @@ export default function AdminAlertsTab() {
 
 				<View style={styles.tableCard}>
 					<View style={styles.tableHeader}>
-						<Text style={[styles.headerCell, styles.hRoomId]}>Room</Text>
-						<Text style={[styles.headerCell, styles.hTime]}>Time</Text>
-						<Text style={[styles.headerCell, styles.hAck]}>Warning Title</Text>
+						<Text style={[styles.headerCell, styles.hRoomId]}>{t('Room')}</Text>
+						<Text style={[styles.headerCell, styles.hTime]}>{t('Time')}</Text>
+						<Text style={[styles.headerCell, styles.hAck]}>{t('Warning Title')}</Text>
 					</View>
 
 					{loading ? (
@@ -281,7 +294,7 @@ export default function AdminAlertsTab() {
 							ListEmptyComponent={
 								<View style={styles.emptyWrap}>
 									<Ionicons name="notifications-off-outline" size={40} color="#d1d5db" />
-									<Text style={styles.empty}>No alerts found.</Text>
+									<Text style={styles.empty}>{t('No alerts found.')}</Text>
 								</View>
 							}
 						/>
@@ -354,12 +367,14 @@ const styles = StyleSheet.create({
 	tableCard: { flex: 1, backgroundColor: '#fff', borderRadius: 14, borderWidth: 1, borderColor: '#e5e7eb', overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
 	tableHeader: { flexDirection: 'row', paddingVertical: 11, paddingHorizontal: 16, backgroundColor: '#f8f9fb', borderBottomWidth: 1, borderBottomColor: '#e5e7eb' },
 	headerCell: { color: '#9ca3af', fontWeight: '700', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6 },
-	hRoomId: { flex: 0.7, textAlign: 'center' },
+	hRoomId: { flex: 1.1, textAlign: 'center' },
 	hTime: { flex: 1.3, textAlign: 'center' },
 	hAck: { flex: 4 },
 	row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 13, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: '#f3f4f6', backgroundColor: '#fff' },
 	rowEven: { backgroundColor: '#fafbfc' },
-	colRoomId: { flex: 0.7, alignItems: 'center' },
+	colRoomId: { flex: 1.1, alignItems: 'center', paddingHorizontal: 4 },
+	roomNameText: { fontSize: 12, fontWeight: '600', color: '#111827', marginTop: 4, textAlign: 'center' },
+	bilikText: { fontSize: 11, color: '#9ca3af', marginTop: 1, textAlign: 'center' },
 	colTime: { flex: 1.3, alignItems: 'center' },
 	colAck: { flex: 4 },
 	roomIdBadge: { backgroundColor: '#f3f4f6', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
