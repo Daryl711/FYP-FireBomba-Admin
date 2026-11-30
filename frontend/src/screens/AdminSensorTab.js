@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../i18n';
 import { API_BASE_URL } from '../../constants/api';
+import { apiFetch } from '../api/client';
 
 // Wording for the two sensor states. Change these to rename them everywhere
 // on this page (e.g. 'Active' / 'Inactive').
@@ -69,7 +70,7 @@ export default function AdminSensorTab() {
 
 	const fetchSensors = useCallback(async ({ silent = false } = {}) => {
 		try {
-			const res = await fetch(`${API_BASE_URL}/api/sensors`, { headers: authHeader });
+			const res = await apiFetch(`${API_BASE_URL}/api/sensors`, { headers: authHeader });
 			const data = await res.json();
 			if (!res.ok) throw new Error(t(data.error || 'Failed to fetch sensors'));
 			setSensors(

@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../i18n';
 import { API_BASE_URL } from '../../constants/api';
+import { apiFetch } from '../api/client';
 
 // Background re-check interval comes from Profile > Settings (default 1 min).
 
@@ -46,7 +47,7 @@ export default function AdminWaterpumpTab() {
 
 	const fetchActuators = useCallback(async ({ silent = false } = {}) => {
 		try {
-			const res = await fetch(`${API_BASE_URL}/api/actuators`, { headers: authHeader });
+			const res = await apiFetch(`${API_BASE_URL}/api/actuators`, { headers: authHeader });
 			const data = await res.json();
 			if (!res.ok) throw new Error(t(data.error || 'Failed to fetch actuators'));
 			const mapped = data.actuators.map((a) => ({

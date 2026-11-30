@@ -17,13 +17,15 @@ import { useApp } from "../context/AppContext";
 import { useI18n } from "../i18n";
 import { API_BASE_URL } from "../../constants/api";
 
-export default function AdminLogin({ navigation }) {
-  const { setUser } = useApp();
+export default function AdminLogin() {
+  const { setUser, sessionExpired } = useApp();
   const { t } = useI18n();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() =>
+    sessionExpired ? t("Your session has expired. Please sign in again.") : "",
+  );
   const [loading, setLoading] = useState(false);
   const [emailFocused, setEmailFocused] = useState(false);
   const [passwordFocused, setPasswordFocused] = useState(false);
@@ -51,12 +53,14 @@ export default function AdminLogin({ navigation }) {
         return;
       }
 
+      // AppNavigator switches to the dashboard once user is set, and
+      // AppContext logs out again when expiresAt passes.
       setUser({
         ...data.user,
         fullName: data.profile?.full_name,
         token: data.session.access_token,
+        expiresAt: data.session.expires_at,
       });
-      navigation.replace("Admin");
     } catch (err) {
       setError(
         t("Unable to connect to the server. Please check your connection."),

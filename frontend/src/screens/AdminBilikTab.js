@@ -19,6 +19,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context/AppContext";
 import { useI18n } from "../i18n";
 import { API_BASE_URL } from "../../constants/api";
+import { apiFetch } from "../api/client";
 
 const EMPTY_FORM = { bilikNumber: "", householdName: "" };
 
@@ -47,7 +48,7 @@ export default function AdminBilikTab() {
 
   const fetchBilik = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/bilik`, {
+      const res = await apiFetch(`${API_BASE_URL}/api/bilik`, {
         headers: authHeader,
       });
       const data = await res.json();
@@ -118,7 +119,7 @@ export default function AdminBilikTab() {
       const url = isEdit
         ? `${API_BASE_URL}/api/bilik/${editingId}`
         : `${API_BASE_URL}/api/bilik`;
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: isEdit ? "PUT" : "POST",
         headers: { "Content-Type": "application/json", ...authHeader },
         body: JSON.stringify({
@@ -155,7 +156,7 @@ export default function AdminBilikTab() {
             style: "destructive",
             onPress: async () => {
               try {
-                const res = await fetch(
+                const res = await apiFetch(
                   `${API_BASE_URL}/api/bilik/${item.bilik_id}`,
                   {
                     method: "DELETE",

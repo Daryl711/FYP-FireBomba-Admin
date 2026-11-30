@@ -14,7 +14,6 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
 import { useApp } from "../context/AppContext";
 import { useI18n, LANGUAGES } from "../i18n";
 import { supabase } from "../config/supabase";
@@ -364,7 +363,6 @@ export default function AdminProfile() {
         : "Credentials updated.",
     );
   };
-  const navigation = useNavigation();
   const { width } = useWindowDimensions();
   const isWide = Platform.OS === "web" && width >= 768;
 
@@ -393,15 +391,14 @@ export default function AdminProfile() {
             return;
           }
 
-          setUser(null);
-
           if (Platform.OS === "web") {
             try {
               localStorage.removeItem(ACTIVE_TAB_KEY);
             } catch {}
           }
 
-          navigation.replace("AdminLogin");
+          // AppNavigator shows the login screen once user is null.
+          setUser(null);
         },
       },
     ]);

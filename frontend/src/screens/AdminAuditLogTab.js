@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../i18n';
 import { API_BASE_URL } from '../../constants/api';
+import { apiFetch } from '../api/client';
 
 // Backend action code -> label and badge colours.
 const ACTIONS = {
@@ -67,7 +68,7 @@ export default function AdminAuditLogTab() {
 
 	const fetchLogs = useCallback(async () => {
 		try {
-			const res = await fetch(`${API_BASE_URL}/api/audit-logs`, {
+			const res = await apiFetch(`${API_BASE_URL}/api/audit-logs`, {
 				headers: authHeader,
 			});
 			const data = await res.json();

@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../i18n';
 import { API_BASE_URL } from '../../constants/api';
+import { apiFetch } from '../api/client';
 
 function formatDateTime(dateStr) {
 	if (!dateStr) return '';
@@ -47,7 +48,7 @@ export default function AdminAlertsTab() {
 
 	const fetchAlerts = useCallback(async () => {
 		try {
-			const res = await fetch(`${API_BASE_URL}/api/alerts`, {
+			const res = await apiFetch(`${API_BASE_URL}/api/alerts`, {
 				headers: authHeader,
 			});
 			const data = await res.json();
@@ -99,7 +100,7 @@ export default function AdminAlertsTab() {
 
 	// const handleAcknowledge = useCallback(async (alertId) => {
 	// 	try {
-	// 		const res = await fetch(`${API_BASE_URL}/api/alerts/${alertId}/acknowledge`, {
+	// 		const res = await apiFetch(`${API_BASE_URL}/api/alerts/${alertId}/acknowledge`, {
 	// 			method: 'PATCH',
 	// 			headers: authHeader,
 	// 		});
@@ -122,7 +123,7 @@ export default function AdminAlertsTab() {
 	// 			style: 'destructive',
 	// 			onPress: async () => {
 	// 				try {
-	// 					const res = await fetch(`${API_BASE_URL}/api/alerts/${alertId}`, {
+	// 					const res = await apiFetch(`${API_BASE_URL}/api/alerts/${alertId}`, {
 	// 						method: 'DELETE',
 	// 						headers: authHeader,
 	// 					});

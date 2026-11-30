@@ -19,6 +19,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context/AppContext";
 import { useI18n } from "../i18n";
 import { API_BASE_URL } from "../../constants/api";
+import { apiFetch } from "../api/client";
 
 function formatDate(dateStr) {
   if (!dateStr) return "—";
@@ -74,9 +75,9 @@ export default function AdminRoomsTab() {
   const fetchRooms = useCallback(async () => {
     try {
       const [roomsRes, bilikRes, usersRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/rooms`, { headers: authHeader }),
-        fetch(`${API_BASE_URL}/api/bilik`, { headers: authHeader }),
-        fetch(`${API_BASE_URL}/api/user`, { headers: authHeader }),
+        apiFetch(`${API_BASE_URL}/api/rooms`, { headers: authHeader }),
+        apiFetch(`${API_BASE_URL}/api/bilik`, { headers: authHeader }),
+        apiFetch(`${API_BASE_URL}/api/user`, { headers: authHeader }),
       ]);
       const [roomsData, bilikData, usersData] = await Promise.all([
         roomsRes.json(),
@@ -194,7 +195,7 @@ export default function AdminRoomsTab() {
       const url = isEdit
         ? `${API_BASE_URL}/api/rooms/${editingId}`
         : `${API_BASE_URL}/api/rooms`;
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: isEdit ? "PUT" : "POST",
         headers: { "Content-Type": "application/json", ...authHeader },
         body: JSON.stringify({
@@ -233,7 +234,7 @@ export default function AdminRoomsTab() {
             style: "destructive",
             onPress: async () => {
               try {
-                const res = await fetch(`${API_BASE_URL}/api/rooms/${roomId}`, {
+                const res = await apiFetch(`${API_BASE_URL}/api/rooms/${roomId}`, {
                   method: "DELETE",
                   headers: authHeader,
                 });

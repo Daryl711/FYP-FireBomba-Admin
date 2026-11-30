@@ -60,6 +60,8 @@ const ms = {
   "Login failed. Please try again.": "Log masuk gagal. Sila cuba lagi.",
   "Invalid email or password": "E-mel atau kata laluan tidak sah",
   "Access denied": "Akses ditolak",
+  "Your session has expired. Please sign in again.":
+    "Sesi anda telah tamat. Sila log masuk semula.",
   "Admin access required": "Akses admin diperlukan",
   "User profile not found": "Profil pengguna tidak ditemui",
 

@@ -19,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../i18n';
 import { API_BASE_URL } from '../../constants/api';
+import { apiFetch } from '../api/client';
 
 const AVATAR_COLORS = ['#7c3aed', '#0369a1', '#047857', '#b45309', '#be185d', '#0f766e'];
 
@@ -170,9 +171,9 @@ export default function AdminUserScreen() {
 	const fetchUsers = useCallback(async ({ silent = false } = {}) => {
 		try {
 			const [usersRes, bilikRes, roomsRes] = await Promise.all([
-				fetch(`${API_BASE_URL}/api/user`, { headers: authHeader }),
-				fetch(`${API_BASE_URL}/api/bilik`, { headers: authHeader }),
-				fetch(`${API_BASE_URL}/api/rooms`, { headers: authHeader }),
+				apiFetch(`${API_BASE_URL}/api/user`, { headers: authHeader }),
+				apiFetch(`${API_BASE_URL}/api/bilik`, { headers: authHeader }),
+				apiFetch(`${API_BASE_URL}/api/rooms`, { headers: authHeader }),
 			]);
 			const [data, bilikData, roomsData] = await Promise.all([
 				usersRes.json(),
@@ -277,7 +278,7 @@ export default function AdminUserScreen() {
 					style: 'destructive',
 					onPress: async () => {
 						try {
-							const res = await fetch(`${API_BASE_URL}/api/user/${userId}`, {
+							const res = await apiFetch(`${API_BASE_URL}/api/user/${userId}`, {
 								method: 'DELETE',
 								headers: authHeader,
 							});
@@ -317,7 +318,7 @@ export default function AdminUserScreen() {
 		}
 		setAssigning(true);
 		try {
-			const res = await fetch(`${API_BASE_URL}/api/user/${assignTarget.id}/assignment`, {
+			const res = await apiFetch(`${API_BASE_URL}/api/user/${assignTarget.id}/assignment`, {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json', ...authHeader },
 				body: JSON.stringify({ bilik_id: assignForm.bilikId, room_id: assignForm.roomId }),
@@ -354,7 +355,7 @@ export default function AdminUserScreen() {
 		}
 		setSubmitting(true);
 		try {
-			const res = await fetch(`${API_BASE_URL}/api/user`, {
+			const res = await apiFetch(`${API_BASE_URL}/api/user`, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json', ...authHeader },
 				body: JSON.stringify({

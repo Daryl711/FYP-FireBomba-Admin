@@ -132,7 +132,7 @@ function loadActiveTab(fallback) {
 }
 
 // Sidebar layout rendered on wide web screens (>= 768 px)
-function AdminWebLayout({ navigation }) {
+function AdminWebLayout() {
   const { setUser, settings } = useApp();
   const { t } = useI18n();
   const defaultTab = settings?.defaultTab || "AdminUsers";
@@ -195,11 +195,10 @@ function AdminWebLayout({ navigation }) {
         <TouchableOpacity
           style={webStyles.logoutBtn}
           onPress={() => {
-            setUser(null);
             try {
               localStorage.removeItem(ACTIVE_TAB_KEY);
             } catch {}
-            navigation.replace("AdminLogin");
+            setUser(null);
           }}
         >
           <Ionicons name="log-out-outline" size={20} color="#6b7280" />
@@ -214,14 +213,14 @@ function AdminWebLayout({ navigation }) {
 }
 
 // Adaptive admin tabs — sidebar on wide web, bottom tabs on mobile/narrow
-function AdminTabs({ navigation }) {
+function AdminTabs() {
   const { width } = useWindowDimensions();
   const isWide = Platform.OS === "web" && width >= WEB_BREAKPOINT;
   const { settings } = useApp();
   const { t } = useI18n();
 
   if (isWide) {
-    return <AdminWebLayout navigation={navigation} />;
+    return <AdminWebLayout />;
   }
 
   return (
@@ -307,15 +306,19 @@ const linking = {
   },
 };
 
+// Only one of the two screens exists at a time, so logging in or out (or the
+// session expiring) switches screens just by changing `user`. Code must not
+// navigate between AdminLogin and Admin itself.
 export default function AppNavigator() {
+  const { user } = useApp();
   return (
     <NavigationContainer linking={linking}>
-      <RootStack.Navigator
-        screenOptions={{ headerShown: false }}
-        initialRouteName="AdminLogin"
-      >
-        <RootStack.Screen name="AdminLogin" component={AdminLogin} />
-        <RootStack.Screen name="Admin" component={AdminTabs} />
+      <RootStack.Navigator screenOptions={{ headerShown: false }}>
+        {user ? (
+          <RootStack.Screen name="Admin" component={AdminTabs} />
+        ) : (
+          <RootStack.Screen name="AdminLogin" component={AdminLogin} />
+        )}
       </RootStack.Navigator>
     </NavigationContainer>
   );
