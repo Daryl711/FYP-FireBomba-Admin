@@ -19,7 +19,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context/AppContext";
 import { useI18n } from "../i18n";
 import { API_BASE_URL } from "../../constants/api";
-import { apiFetch } from "../api/client";
+import { showAlert } from "../utils/alert";
+import { apiFetch } from "../config/api";
 
 function formatDate(dateStr) {
   if (!dateStr) return "—";
@@ -70,14 +71,13 @@ export default function AdminRoomsTab() {
   const [submitting, setSubmitting] = useState(false);
   const [bilikMenuOpen, setBilikMenuOpen] = useState(false);
 
-  const authHeader = { Authorization: `Bearer ${user?.token}` };
 
   const fetchRooms = useCallback(async () => {
     try {
       const [roomsRes, bilikRes, usersRes] = await Promise.all([
-        apiFetch(`${API_BASE_URL}/api/rooms`, { headers: authHeader }),
-        apiFetch(`${API_BASE_URL}/api/bilik`, { headers: authHeader }),
-        apiFetch(`${API_BASE_URL}/api/user`, { headers: authHeader }),
+        apiFetch(`${API_BASE_URL}/api/rooms`),
+        apiFetch(`${API_BASE_URL}/api/bilik`),
+        apiFetch(`${API_BASE_URL}/api/user`),
       ]);
       const [roomsData, bilikData, usersData] = await Promise.all([
         roomsRes.json(),
@@ -115,9 +115,9 @@ export default function AdminRoomsTab() {
       }));
       setRooms(mapped);
     } catch (err) {
-      Alert.alert(t("Error"), err.message);
+      showAlert(t("Error"), err.message);
     }
-  }, [user?.token, t]);
+  }, [t]);
 
   useEffect(() => {
     fetchRooms().finally(() => setLoading(false));
@@ -197,7 +197,7 @@ export default function AdminRoomsTab() {
         : `${API_BASE_URL}/api/rooms`;
       const res = await apiFetch(url, {
         method: isEdit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json", ...authHeader },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: form.name.trim(),
           status: form.status,
@@ -224,7 +224,7 @@ export default function AdminRoomsTab() {
 
   const handleDelete = useCallback(
     (roomId, roomName) => {
-      Alert.alert(
+      showAlert(
         t("Delete Room"),
         t("Delete {name}? This action cannot be undone.", { name: roomName }),
         [
@@ -236,22 +236,21 @@ export default function AdminRoomsTab() {
               try {
                 const res = await apiFetch(`${API_BASE_URL}/api/rooms/${roomId}`, {
                   method: "DELETE",
-                  headers: authHeader,
                 });
                 if (!res.ok) {
-                  Alert.alert(t("Error"), t("Failed to delete room"));
+                  showAlert(t("Error"), t("Failed to delete room"));
                   return;
                 }
                 setRooms((cur) => cur.filter((r) => r.id !== roomId));
               } catch {
-                Alert.alert(t("Error"), t("Unable to connect to server."));
+                showAlert(t("Error"), t("Unable to connect to server."));
               }
             },
           },
         ],
       );
     },
-    [user?.token, t],
+    [t],
   );
 
   const renderItem = ({ item, index }) => {

@@ -17,7 +17,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../i18n';
 import { API_BASE_URL } from '../../constants/api';
-import { apiFetch } from '../api/client';
+import { showAlert } from "../utils/alert";
+import { apiFetch } from "../config/api";
 
 // Backend action code -> label and badge colours.
 const ACTIONS = {
@@ -64,13 +65,10 @@ export default function AdminAuditLogTab() {
 	const [typeFilter, setTypeFilter] = useState('all');
 	const [showTypeMenu, setShowTypeMenu] = useState(false);
 
-	const authHeader = { Authorization: `Bearer ${user?.token}` };
 
 	const fetchLogs = useCallback(async () => {
 		try {
-			const res = await apiFetch(`${API_BASE_URL}/api/audit-logs`, {
-				headers: authHeader,
-			});
+			const res = await apiFetch(`${API_BASE_URL}/api/audit-logs`);
 			const data = await res.json();
 			if (!res.ok) throw new Error(t(data.error || 'Failed to fetch audit logs'));
 			setLogs(
@@ -85,9 +83,9 @@ export default function AdminAuditLogTab() {
 				})),
 			);
 		} catch (err) {
-			Alert.alert(t('Error'), err.message);
+			showAlert(t('Error'), err.message);
 		}
-	}, [user?.token, t]);
+	}, [t]);
 
 	useEffect(() => {
 		fetchLogs().finally(() => setLoading(false));

@@ -17,7 +17,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../i18n';
 import { API_BASE_URL } from '../../constants/api';
-import { apiFetch } from '../api/client';
+import { showAlert } from "../utils/alert";
+import { apiFetch } from "../config/api";
 
 // Wording for the two sensor states. Change these to rename them everywhere
 // on this page (e.g. 'Active' / 'Inactive').
@@ -66,11 +67,10 @@ export default function AdminSensorTab() {
 	const [showSortMenu, setShowSortMenu] = useState(false);
 	const [offlineOnly, setOfflineOnly] = useState(false);
 
-	const authHeader = { Authorization: `Bearer ${user?.token}` };
 
 	const fetchSensors = useCallback(async ({ silent = false } = {}) => {
 		try {
-			const res = await apiFetch(`${API_BASE_URL}/api/sensors`, { headers: authHeader });
+			const res = await apiFetch(`${API_BASE_URL}/api/sensors`);
 			const data = await res.json();
 			if (!res.ok) throw new Error(t(data.error || 'Failed to fetch sensors'));
 			setSensors(
@@ -87,9 +87,9 @@ export default function AdminSensorTab() {
 			setCheckedAt(data.checked_at ? new Date(data.checked_at).getTime() : Date.now());
 		} catch (err) {
 			// A failed background refresh keeps the last good data on screen.
-			if (!silent) Alert.alert(t('Error'), err.message);
+			if (!silent) showAlert(t('Error'), err.message);
 		}
-	}, [user?.token, t]);
+	}, [t]);
 
 	useEffect(() => {
 		fetchSensors().finally(() => setLoading(false));

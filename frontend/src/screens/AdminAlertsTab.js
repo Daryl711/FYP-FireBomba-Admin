@@ -17,7 +17,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../i18n';
 import { API_BASE_URL } from '../../constants/api';
-import { apiFetch } from '../api/client';
+import { showAlert } from "../utils/alert";
+import { apiFetch } from "../config/api";
 
 function formatDateTime(dateStr) {
 	if (!dateStr) return '';
@@ -44,13 +45,10 @@ export default function AdminAlertsTab() {
 	const [showSortMenu, setShowSortMenu] = useState(false);
 	const [unreadOnly, setUnreadOnly] = useState(false);
 
-	const authHeader = { Authorization: `Bearer ${user?.token}` };
 
 	const fetchAlerts = useCallback(async () => {
 		try {
-			const res = await apiFetch(`${API_BASE_URL}/api/alerts`, {
-				headers: authHeader,
-			});
+			const res = await apiFetch(`${API_BASE_URL}/api/alerts`);
 			const data = await res.json();
 			if (!res.ok) throw new Error(t(data.error || 'Failed to fetch alerts'));
 			const mapped = data.alerts.map((a) => ({
@@ -64,9 +62,9 @@ export default function AdminAlertsTab() {
 			}));
 			setAlerts(mapped);
 		} catch (err) {
-			Alert.alert(t('Error'), err.message);
+			showAlert(t('Error'), err.message);
 		}
-	}, [user?.token, t]);
+	}, [t]);
 
 	useEffect(() => {
 		fetchAlerts().finally(() => setLoading(false));
@@ -106,17 +104,17 @@ export default function AdminAlertsTab() {
 	// 		});
 	// 		if (!res.ok) {
 	// 			const data = await res.json();
-	// 			Alert.alert('Error', data.error || 'Failed to update alert');
+	// 			showAlert('Error', data.error || 'Failed to update alert');
 	// 			return;
 	// 		}
 	// 		setAlerts((cur) => cur.map((a) => a.id === alertId ? { ...a, isRead: !a.isRead } : a));
 	// 	} catch {
-	// 		Alert.alert('Error', 'Unable to connect to server.');
+	// 		showAlert('Error', 'Unable to connect to server.');
 	// 	}
 	// }, [user?.token]);
 
 	// const handleDelete = useCallback((alertId) => {
-	// 	Alert.alert('Delete Alert', 'Remove this alert permanently?', [
+	// 	showAlert('Delete Alert', 'Remove this alert permanently?', [
 	// 		{ text: 'Cancel', style: 'cancel' },
 	// 		{
 	// 			text: 'Delete',
@@ -129,12 +127,12 @@ export default function AdminAlertsTab() {
 	// 					});
 	// 					if (!res.ok) {
 	// 						const data = await res.json();
-	// 						Alert.alert('Error', data.error || 'Failed to delete alert');
+	// 						showAlert('Error', data.error || 'Failed to delete alert');
 	// 						return;
 	// 					}
 	// 					setAlerts((cur) => cur.filter((a) => a.id !== alertId));
 	// 				} catch {
-	// 					Alert.alert('Error', 'Unable to connect to server.');
+	// 					showAlert('Error', 'Unable to connect to server.');
 	// 				}
 	// 			},
 	// 		},

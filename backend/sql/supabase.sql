@@ -235,4 +235,3 @@ VALUES
     -- Bilik 3
     ('Ahmad Bedroom', 'NORMAL', '2026-09-16 20:02:00+08', TRUE, 'BILIK_ROOM', 3),
     ('Ahmad Kitchen', 'NORMAL', '2026-09-16 20:02:00+08', FALSE, 'DAPUR', 3);
-

@@ -19,7 +19,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../i18n';
 import { API_BASE_URL } from '../../constants/api';
-import { apiFetch } from '../api/client';
+import { showAlert } from "../utils/alert";
+import { apiFetch } from "../config/api";
 
 const AVATAR_COLORS = ['#7c3aed', '#0369a1', '#047857', '#b45309', '#be185d', '#0f766e'];
 
@@ -166,14 +167,13 @@ export default function AdminUserScreen() {
 	const [assigning, setAssigning] = useState(false);
 	const [unassignedOnly, setUnassignedOnly] = useState(false);
 
-	const authHeader = { Authorization: `Bearer ${user?.token}` };
 
 	const fetchUsers = useCallback(async ({ silent = false } = {}) => {
 		try {
 			const [usersRes, bilikRes, roomsRes] = await Promise.all([
-				apiFetch(`${API_BASE_URL}/api/user`, { headers: authHeader }),
-				apiFetch(`${API_BASE_URL}/api/bilik`, { headers: authHeader }),
-				apiFetch(`${API_BASE_URL}/api/rooms`, { headers: authHeader }),
+				apiFetch(`${API_BASE_URL}/api/user`),
+				apiFetch(`${API_BASE_URL}/api/bilik`),
+				apiFetch(`${API_BASE_URL}/api/rooms`),
 			]);
 			const [data, bilikData, roomsData] = await Promise.all([
 				usersRes.json(),
@@ -209,9 +209,9 @@ export default function AdminUserScreen() {
 			}));
 			setUsers(mapped);
 		} catch (err) {
-			if (!silent) Alert.alert(t('Error'), err.message);
+			if (!silent) showAlert(t('Error'), err.message);
 		}
-	}, [user?.token, t]);
+	}, [t]);
 
 	useEffect(() => {
 		fetchUsers().finally(() => setLoading(false));
@@ -268,7 +268,7 @@ export default function AdminUserScreen() {
 	const sortLabel = useMemo(() => (sortBy === 'created' ? t('Sort by Date') : t('Sort by Name')), [sortBy, t]);
 
 	const handleDeleteUser = useCallback((userId, userName) => {
-		Alert.alert(
+		showAlert(
 			t('Delete User'),
 			t('Delete {name}? Their login will also be removed. This action cannot be undone.', { name: userName }),
 			[
@@ -280,22 +280,21 @@ export default function AdminUserScreen() {
 						try {
 							const res = await apiFetch(`${API_BASE_URL}/api/user/${userId}`, {
 								method: 'DELETE',
-								headers: authHeader,
 							});
 							if (!res.ok) {
 								const data = await res.json().catch(() => ({}));
-								Alert.alert(t('Error'), t(data.error || 'Failed to delete user'));
+								showAlert(t('Error'), t(data.error || 'Failed to delete user'));
 								return;
 							}
 							setUsers((cur) => cur.filter((e) => e.id !== userId));
 						} catch {
-							Alert.alert(t('Error'), t('Unable to connect to server.'));
+							showAlert(t('Error'), t('Unable to connect to server.'));
 						}
 					},
 				},
 			],
 		);
-	}, [user?.token, t]);
+	}, [t]);
 
 	const openAddModal = () => {
 		setForm(EMPTY_FORM);
@@ -320,7 +319,7 @@ export default function AdminUserScreen() {
 		try {
 			const res = await apiFetch(`${API_BASE_URL}/api/user/${assignTarget.id}/assignment`, {
 				method: 'PUT',
-				headers: { 'Content-Type': 'application/json', ...authHeader },
+				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ bilik_id: assignForm.bilikId, room_id: assignForm.roomId }),
 			});
 			const data = await res.json();
@@ -357,7 +356,7 @@ export default function AdminUserScreen() {
 		try {
 			const res = await apiFetch(`${API_BASE_URL}/api/user`, {
 				method: 'POST',
-				headers: { 'Content-Type': 'application/json', ...authHeader },
+				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					full_name: form.fullName.trim(),
 					email: form.email.trim().toLowerCase(),

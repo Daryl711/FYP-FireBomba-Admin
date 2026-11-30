@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import { setUnauthorizedHandler } from '../api/client';
+import { setUnauthorizedHandler } from '../config/api';
 import { supabase } from '../config/supabase';
 
 const AppContext = createContext(null);

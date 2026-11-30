@@ -16,8 +16,9 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context/AppContext";
 import { useI18n, LANGUAGES } from "../i18n";
-import { supabase } from "../config/supabase";
 import { API_BASE_URL } from "../../constants/api";
+import { showAlert } from "../utils/alert";
+import { apiFetch, credentialFetch } from "../config/api";
 
 const MIN_PASSWORD_LENGTH = 8;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -235,11 +236,10 @@ function CredentialsForm({ user, onSaved, onCancel }) {
 
     setSaving(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auth/credentials`, {
+      const res = await credentialFetch(`${API_BASE_URL}/api/auth/credentials`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${user?.token}`,
         },
         body: JSON.stringify({
           currentPassword: form.currentPassword,
@@ -372,7 +372,7 @@ export default function AdminProfile() {
   const initials = getInitials(displayName);
 
   const handleLogout = () => {
-    Alert.alert(t("Log Out"), t("Are you sure you want to log out?"), [
+    showAlert(t("Log Out"), t("Are you sure you want to log out?"), [
       {
         text: t("Cancel"),
         style: "cancel",
@@ -381,14 +381,13 @@ export default function AdminProfile() {
         text: t("Log Out"),
         style: "destructive",
         onPress: async () => {
-          const { error } = await supabase.auth.signOut();
-
-          if (error) {
-            console.error("Logout error:", error.message);
-
-            Alert.alert(t("Logout Failed"), error.message);
-
-            return;
+          // Clear the httpOnly auth cookie on the server.
+          try {
+            await apiFetch(`${API_BASE_URL}/api/auth/logout`, {
+              method: "POST",
+            });
+          } catch (error) {
+            console.error("Logout error:", error);
           }
 
           if (Platform.OS === "web") {

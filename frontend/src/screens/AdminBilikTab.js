@@ -19,7 +19,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context/AppContext";
 import { useI18n } from "../i18n";
 import { API_BASE_URL } from "../../constants/api";
-import { apiFetch } from "../api/client";
+import { showAlert } from "../utils/alert";
+import { apiFetch } from "../config/api";
 
 const EMPTY_FORM = { bilikNumber: "", householdName: "" };
 
@@ -44,20 +45,17 @@ export default function AdminBilikTab() {
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const authHeader = { Authorization: `Bearer ${user?.token}` };
 
   const fetchBilik = useCallback(async () => {
     try {
-      const res = await apiFetch(`${API_BASE_URL}/api/bilik`, {
-        headers: authHeader,
-      });
+      const res = await apiFetch(`${API_BASE_URL}/api/bilik`);
       const data = await res.json();
       if (!res.ok) throw new Error(t(data.error || "Failed to fetch bilik"));
       setBilik(data.bilik);
     } catch (err) {
-      Alert.alert(t("Error"), err.message);
+      showAlert(t("Error"), err.message);
     }
-  }, [user?.token, t]);
+  }, [t]);
 
   useEffect(() => {
     fetchBilik().finally(() => setLoading(false));
@@ -121,7 +119,7 @@ export default function AdminBilikTab() {
         : `${API_BASE_URL}/api/bilik`;
       const res = await apiFetch(url, {
         method: isEdit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json", ...authHeader },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           bilik_number: form.bilikNumber.trim(),
           household_name: form.householdName.trim() || null,
@@ -143,7 +141,7 @@ export default function AdminBilikTab() {
 
   const handleDelete = useCallback(
     (item) => {
-      Alert.alert(
+      showAlert(
         t("Delete Bilik"),
         t(
           "Delete {name}? Linked rooms, sensor readings, actuator data, and user profile rows will also be deleted. This cannot be undone.",
@@ -160,26 +158,25 @@ export default function AdminBilikTab() {
                   `${API_BASE_URL}/api/bilik/${item.bilik_id}`,
                   {
                     method: "DELETE",
-                    headers: authHeader,
                   },
                 );
                 const data = await res.json();
                 if (!res.ok) {
-                  Alert.alert(t("Error"), t(data.error || "Failed to delete bilik"));
+                  showAlert(t("Error"), t(data.error || "Failed to delete bilik"));
                   return;
                 }
                 setBilik((current) =>
                   current.filter((entry) => entry.bilik_id !== item.bilik_id),
                 );
               } catch {
-                Alert.alert(t("Error"), t("Unable to connect to server."));
+                showAlert(t("Error"), t("Unable to connect to server."));
               }
             },
           },
         ],
       );
     },
-    [user?.token, t],
+    [t],
   );
 
   const renderItem = ({ item, index }) => (

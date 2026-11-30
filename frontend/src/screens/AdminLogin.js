@@ -16,6 +16,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useApp } from "../context/AppContext";
 import { useI18n } from "../i18n";
 import { API_BASE_URL } from "../../constants/api";
+import { credentialFetch } from "../config/api";
 
 export default function AdminLogin() {
   const { setUser, sessionExpired } = useApp();
@@ -40,7 +41,7 @@ export default function AdminLogin() {
 
     setLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+      const response = await credentialFetch(`${API_BASE_URL}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
@@ -53,12 +54,12 @@ export default function AdminLogin() {
         return;
       }
 
-      // AppNavigator switches to the dashboard once user is set, and
-      // AppContext logs out again when expiresAt passes.
+      // The access token is held in an httpOnly cookie, not in JS. Only its
+      // expiry is kept so AppContext can log out when it passes.
+      // AppNavigator switches to the dashboard once user is set.
       setUser({
         ...data.user,
         fullName: data.profile?.full_name,
-        token: data.session.access_token,
         expiresAt: data.session.expires_at,
       });
     } catch (err) {
