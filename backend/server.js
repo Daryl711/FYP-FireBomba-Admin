@@ -13,28 +13,29 @@ const auditRouter = require("./routes/audit.routes");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Restrict CORS to known front-end origins instead of reflecting any origin.
-// Set CORS_ORIGINS in .env (comma-separated) for staging/production domains.
+// Only the production admin site may call the API from a browser.
+// For local development, override with CORS_ORIGINS in .env (comma-separated),
+// e.g. CORS_ORIGINS=http://localhost:8081
 const allowedOrigins = (
-  process.env.CORS_ORIGINS ||
-  "http://localhost:8081,http://localhost:19006,http://localhost:19000"
+  process.env.CORS_ORIGINS || "https://firebomba-admin.duckdns.org"
 )
   .split(",")
   .map((o) => o.trim())
   .filter(Boolean);
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Allow non-browser clients (curl, mobile apps) that send no Origin.
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(new Error("Not allowed by CORS"));
-    },
-    credentials: true,
-  }),
-);
+// Reject any request that carries a foreign Origin outright (403), not just
+// withhold CORS headers. Requests without an Origin header are let through:
+// browsers omit it on same-origin GETs, and server-side callers (the deploy
+// health check, curl) never send one. Those still need a valid token.
+app.use((req, res, next) => {
+  const origin = req.header("Origin");
+  if (origin && !allowedOrigins.includes(origin)) {
+    return res.status(403).json({ error: "Origin not allowed" });
+  }
+  next();
+});
+
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
 
